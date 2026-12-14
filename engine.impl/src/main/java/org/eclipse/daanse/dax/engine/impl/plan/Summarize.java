@@ -23,6 +23,8 @@ import java.util.Set;
 import java.util.function.UnaryOperator;
 
 import org.eclipse.daanse.dax.engine.api.DaxColumn;
+import org.eclipse.daanse.dax.engine.api.DaxType;
+import org.eclipse.daanse.olap.api.tabular.ColumnKind;
 import org.eclipse.daanse.dax.engine.impl.model.ModelColumn;
 import org.eclipse.daanse.dax.engine.impl.model.ModelMeasure;
 import org.eclipse.daanse.dax.model.api.expression.LogicalExpression.LogicalOperator;
@@ -257,7 +259,10 @@ public record Summarize(List<ModelColumn> groupBy, List<NamedMeasure> measures, 
     public List<DaxColumn> columns() {
         List<DaxColumn> columns = new ArrayList<>();
         for (ModelColumn column : groupBy) {
-            columns.add(new DaxColumn(column.daxName(), Optional.of(column.table()), column.type()));
+            // a member's name is never BLANK
+            columns.add(new DaxColumn(column.daxName(), Optional.of(column.table()), column.type(), false,
+                    column.kind() == ColumnKind.NAME && column.type() == DaxType.STRING
+                            || column.kind() == ColumnKind.UNIQUE_NAME));
         }
         for (NamedMeasure measure : allMeasures()) {
             columns.add(new DaxColumn("[" + measure.name() + "]", Optional.empty(), measure.type(),

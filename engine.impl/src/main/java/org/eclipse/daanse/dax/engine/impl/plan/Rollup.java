@@ -61,6 +61,10 @@ public record Rollup(List<TablePlan> levels, int keys, int rolled) implements Ta
     @Override
     public List<DaxColumn> columns() {
         List<DaxColumn> columns = new ArrayList<>(levels.get(0).columns());
+        // a column rolled up is BLANK in the subtotals
+        for (int i = keys; i < keys + rolled; i++) {
+            columns.set(i, columns.get(i).blankable());
+        }
         for (int i = 0; i < rolled; i++) {
             columns.add(new DaxColumn("[DAX subtotal " + (i + 1) + "]", Optional.empty(), DaxType.BOOLEAN));
         }

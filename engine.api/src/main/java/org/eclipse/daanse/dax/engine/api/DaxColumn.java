@@ -26,13 +26,25 @@ import java.util.Optional;
  * @param ofMeasures whether the values are computed of measures: Analysis
  *                Services declares such a column without a type, each value
  *                naming its own
+ * @param neverBlank whether every row has a value, as a member's name: Analysis
+ *                Services declares such a column required
  */
-public record DaxColumn(String name, Optional<String> table, DaxType type, boolean ofMeasures) {
+public record DaxColumn(String name, Optional<String> table, DaxType type, boolean ofMeasures, boolean neverBlank) {
 
     public DaxColumn {
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(table, "table");
         Objects.requireNonNull(type, "type");
+    }
+
+    /** A column that may be BLANK. */
+    public DaxColumn(String name, Optional<String> table, DaxType type, boolean ofMeasures) {
+        this(name, table, type, ofMeasures, false);
+    }
+
+    /** @return this column, BLANK in some rows */
+    public DaxColumn blankable() {
+        return neverBlank ? new DaxColumn(name, table, type, ofMeasures, false) : this;
     }
 
     /** A column of values not computed of measures. */

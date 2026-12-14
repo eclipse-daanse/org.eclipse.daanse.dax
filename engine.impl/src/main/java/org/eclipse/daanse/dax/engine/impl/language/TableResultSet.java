@@ -1241,8 +1241,7 @@ final class TableResultSet implements ResultSet {
 
         @Override
         public int isNullable(int column) throws SQLException {
-            column(column);
-            return columnNullable;
+            return column(column).neverBlank() ? columnNoNulls : columnNullable;
         }
 
         @Override
