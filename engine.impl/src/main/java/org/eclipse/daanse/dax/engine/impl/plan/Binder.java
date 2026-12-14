@@ -301,7 +301,7 @@ public final class Binder {
             List<AddColumns.Added> added = new ArrayList<>();
             for (int i = 0; i < plans.size(); i++) {
                 added.add(new AddColumns.Added(names.get(i), residual(plans.get(i), 0, parts, names.get(i)),
-                        type(plans.get(i), List.of()), usesMeasure(plans.get(i))));
+                        resultType(plans.get(i), List.of()), usesMeasure(plans.get(i))));
             }
             return new AddColumns(new Summarize(List.of(), List.of()).withAdded(parts), 0, added);
         }
@@ -376,7 +376,7 @@ public final class Binder {
         List<AddColumns.Added> added = new ArrayList<>();
         for (NamedMeasure measure : measures) {
             added.add(new AddColumns.Added(measure.name(), residual(measure.expression(), width, parts, measure.name()),
-                    type(measure.expression(), List.of()), true));
+                    resultType(measure.expression(), List.of()), true));
         }
         boolean blankOfBlank = added.stream().allMatch(a -> blankOfBlank(a.expression(), width + parts.size()));
         Summarize source;
@@ -1998,7 +1998,7 @@ public final class Binder {
             } else if (usesMeasure(expression)) {
                 // computed on the rows, over the parts the cube computes for each
                 added.add(new AddColumns.Added(name, residual(expression, width, onCube, name),
-                        type(expression, columns), true));
+                        resultType(expression, columns), true));
             } else {
                 added.add(new AddColumns.Added(name, expression, type(expression, columns)));
             }
@@ -2056,6 +2056,18 @@ public final class Binder {
         case ConstantTable constant -> throw notSupported(function + " of a table constructor by a measure");
         // computed for the rows as the inner measures are
         case Generate generate -> new Generate(generate.outer(), generate.inner().withAdded(measures));
+        };
+    }
+
+    /**
+     * @return the type of a result column of the expression: a calculated measure's values keep their own types, as
+     *         Analysis Services types each cell of one, a quotient a double of all its digits
+     */
+    private static DaxType resultType(ScalarPlan plan, List<DaxColumn> columns) {
+        return switch (plan) {
+        case MeasureValue measure when !measure.measure().stored() -> DaxType.VARIANT;
+        case Calculated calculated when !calculated.measure().measure().stored() -> DaxType.VARIANT;
+        default -> type(plan, columns);
         };
     }
 

@@ -39,12 +39,15 @@ public record NamedMeasure(String name, ScalarPlan expression) {
     }
 
     /**
-     * @return the type of the column: the measure's, the aggregation's of a
-     *         column, or {@link DaxType#VARIANT} for an expression of measures
+     * @return the type of the column: a stored measure's, the aggregation's of a
+     *         column, or {@link DaxType#VARIANT} for a calculated measure and an
+     *         expression of measures, whose values keep their own types: a
+     *         quotient a double of all its digits
      */
     public DaxType type() {
         return switch (expression) {
-        case ScalarPlan.MeasureValue value -> value.measure().type();
+        case ScalarPlan.MeasureValue value when value.measure().stored() -> value.measure().type();
+        case ScalarPlan.MeasureValue value -> DaxType.VARIANT;
         case ScalarPlan.ColumnAggregate aggregate -> aggregate.type();
         default -> DaxType.VARIANT;
         };
