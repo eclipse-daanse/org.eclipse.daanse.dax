@@ -31,6 +31,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -393,12 +394,12 @@ class OlapDaxEngineTest {
     }
 
     @Test
-    void measuresAloneAnswerNoRowWhenBlank() throws Exception {
+    void aRowOfMeasuresIsOneRowWhenBlank() throws Exception {
         CellSet cellSet = cellSet(null, new Object[][] { { null } });
         when(olapStatement.executeQuery(anyString())).thenReturn(cellSet);
         try (DaxQueryStatement statement = engine.createStatement(connection, Map.of());
                 DaxResult result = statement.execute("EVALUATE ROW(\"Total\", [Sales Amount])")) {
-            assertThat(rows(result.nextTable())).isEmpty();
+            assertThat(rows(result.nextTable())).containsExactly(Arrays.asList((Object) null));
         }
     }
 

@@ -273,7 +273,8 @@ public final class Binder {
             plans.add(onCube.isPresent() ? onCube.get() : scalar(expressions.get(i), null));
         }
         if (measures.size() == expressions.size() && measures.stream().allMatch(m -> onCube(m.expression()))) {
-            return summarize(List.of(), measures);
+            // added measures: the row is kept where they are BLANK
+            return new Summarize(List.of(), List.of()).withAdded(measures);
         }
         if (!measures.isEmpty()) {
             // the rows compute the rest, over the parts the cube computes
@@ -283,7 +284,7 @@ public final class Binder {
                 added.add(new AddColumns.Added(names.get(i), residual(plans.get(i), 0, parts, names.get(i)),
                         type(plans.get(i), List.of()), usesMeasure(plans.get(i))));
             }
-            return new AddColumns(summarize(List.of(), parts), 0, added);
+            return new AddColumns(new Summarize(List.of(), List.of()).withAdded(parts), 0, added);
         }
         List<Object> values = new ArrayList<>();
         List<DaxType> types = new ArrayList<>();

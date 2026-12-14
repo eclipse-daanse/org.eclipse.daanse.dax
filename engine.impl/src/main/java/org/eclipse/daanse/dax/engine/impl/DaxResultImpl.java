@@ -13,6 +13,7 @@
 package org.eclipse.daanse.dax.engine.impl;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -158,8 +159,14 @@ final class DaxResultImpl implements DaxResult {
             }
             groups.put(hierarchy, values);
         }
-        return distinct(runner.run(MdxGenerator.summarize(cube, summarize, groups)),
+        List<List<Object>> rows = distinct(runner.run(MdxGenerator.summarize(cube, summarize, groups)),
                 summarize.allMeasures().isEmpty());
+        if (rows.isEmpty() && summarize.groupBy().isEmpty() && summarize.measures().isEmpty()
+                && !summarize.added().isEmpty()) {
+            // ROW: one row, also where its measures are BLANK
+            return List.of(Arrays.asList(new Object[summarize.added().size()]));
+        }
+        return rows;
     }
 
     private static List<List<Object>> sorted(List<List<Object>> rows, List<SortKey> keys) {

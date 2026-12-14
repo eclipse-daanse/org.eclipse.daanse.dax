@@ -130,8 +130,8 @@ class BinderTest {
 
     @Test
     void rowOfMeasuresIsSummarizeWithoutGroups() throws Exception {
-        assertThat(single("EVALUATE ROW(\"Total\", [Sales Amount])"))
-                .isEqualTo(new Summarize(List.of(), List.of(new NamedMeasure("Total", SALES_AMOUNT))));
+        assertThat(single("EVALUATE ROW(\"Total\", [Sales Amount])")).isEqualTo(new Summarize(List.of(), List.of())
+                .withAdded(List.of(new NamedMeasure("Total", SALES_AMOUNT))));
     }
 
     @Test
@@ -462,7 +462,8 @@ class BinderTest {
                 .isEqualTo(new Summarize(List.of(CATEGORY), List.of(
                         new NamedMeasure("Empty", new ScalarPlan.IsBlank(new MeasureValue(SALES_AMOUNT))))));
         assertThat(single("EVALUATE ROW(\"Empty\", ISBLANK([Sales Amount]))")).isEqualTo(new Summarize(List.of(),
-                List.of(new NamedMeasure("Empty", new ScalarPlan.IsBlank(new MeasureValue(SALES_AMOUNT))))));
+                List.of()).withAdded(
+                        List.of(new NamedMeasure("Empty", new ScalarPlan.IsBlank(new MeasureValue(SALES_AMOUNT))))));
     }
 
     @Test
