@@ -40,6 +40,9 @@ public record MdxQuery(String text, List<ValueSource> sources, boolean rows) {
     /** Between the values a cell joins, a character no name or value of a member is expected to hold. */
     public static final String VALUES_SEPARATOR = "\u241e";
 
+    /** In front of each value a cell joins that is not BLANK, which is joined as the empty text. */
+    public static final String VALUE_MARK = "=";
+
     /** Where the value of a table column is found in the result. */
     public sealed interface ValueSource {
 

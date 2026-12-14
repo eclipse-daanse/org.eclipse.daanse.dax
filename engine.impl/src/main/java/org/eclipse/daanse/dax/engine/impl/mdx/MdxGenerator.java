@@ -773,9 +773,11 @@ public final class MdxGenerator {
         // a row whose value is BLANK is not counted; nothing to count is BLANK, as in DAX
         case COUNT, COUNTA -> "Sum(" + members + ", IIf(IsEmpty(" + value + "), NULL, 1))";
         // the values the rows show, of the members the rows reach: BLANK is the value of a member of its own
+        // values no member stands for: the cube joins those of the rows, they are counted when read; BLANK is
+        // the empty text, any other value has a mark in front, so that BLANK is a value of its own
         case DISTINCTCOUNT -> aggregate.distinctValues()
-                // values no member stands for: the cube joins those of the rows, they are counted when read
-                ? "IIf(Count(" + members + ") = 0, NULL, Generate(" + members + ", " + value(member, column) + ", "
+                ? "IIf(Count(" + members + ") = 0, NULL, Generate(" + members + ", IIf(IsEmpty(" + value
+                        + "), \"\", " + literal(MdxQuery.VALUE_MARK) + " + " + value(member, column) + "), "
                         + literal(MdxQuery.VALUES_SEPARATOR) + "))"
                 : "IIf(Count(" + members + ") = 0, NULL, Count(Generate(" + members + ", {" + member + "})))";
         case ROWS -> "IIf(Count(" + members + ") = 0, NULL, Count(" + members + "))";

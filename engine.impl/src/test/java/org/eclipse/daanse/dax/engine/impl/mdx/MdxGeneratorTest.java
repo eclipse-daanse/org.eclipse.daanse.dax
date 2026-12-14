@@ -348,7 +348,8 @@ class MdxGeneratorTest {
     void aDistinctCountOfAPropertyJoinsTheValuesOfTheRows() throws Exception {
         assertThat(mdx("EVALUATE ROW(\"N\", DISTINCTCOUNT('Store'[City.Size]))", stores()))
                 .isEqualTo("WITH MEMBER [Measures].[DAX N] AS IIf(Count(Existing [Store].[City].Members) = 0, NULL, "
-                        + "Generate(Existing [Store].[City].Members, [Store].CurrentMember.Properties(\"Size\"), "
+                        + "Generate(Existing [Store].[City].Members, IIf(IsEmpty([Store].CurrentMember.Properties("
+                        + "\"Size\", TYPED)), \"\", \"=\" + [Store].CurrentMember.Properties(\"Size\")), "
                         + "\"\u241e\")) SELECT {[Measures].[DAX N]} ON COLUMNS FROM [C]");
     }
 
