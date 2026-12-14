@@ -82,7 +82,7 @@ final class DaxResultImpl implements DaxResult {
         try {
             List<List<Object>> rows = rows(plan.table());
             next++;
-            List<List<Object>> sorted = sorted(rows, plan.orderBy());
+            List<List<Object>> sorted = startingAt(sorted(rows, plan.orderBy()), plan.orderBy(), plan.startAt());
             if (plan.width() < plan.table().columns().size()) {
                 // the columns computed to sort by are left out
                 sorted = sorted.stream().map(row -> row.subList(0, plan.width())).toList();
@@ -184,6 +184,28 @@ final class DaxResultImpl implements DaxResult {
         List<List<Object>> sorted = new ArrayList<>(rows);
         sorted.sort(order);
         return sorted;
+    }
+
+    /** @return the sorted rows from the first that reaches the values of {@code START AT} in the order of its keys */
+    private static List<List<Object>> startingAt(List<List<Object>> rows, List<SortKey> keys, List<Object> startAt) {
+        if (startAt.isEmpty()) {
+            return rows;
+        }
+        int first = 0;
+        while (first < rows.size() && before(rows.get(first), keys, startAt)) {
+            first++;
+        }
+        return rows.subList(first, rows.size());
+    }
+
+    private static boolean before(List<Object> row, List<SortKey> keys, List<Object> startAt) {
+        for (int i = 0; i < startAt.size(); i++) {
+            int order = DaxValues.compare(row.get(keys.get(i).column()), startAt.get(i));
+            if (order != 0) {
+                return keys.get(i).ascending() ? order < 0 : order > 0;
+            }
+        }
+        return false;
     }
 
     private static List<List<Object>> distinct(List<List<Object>> rows, boolean distinct) {

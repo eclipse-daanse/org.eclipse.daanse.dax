@@ -12,6 +12,8 @@
  */
 package org.eclipse.daanse.dax.engine.impl.plan;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
@@ -23,8 +25,10 @@ import org.eclipse.daanse.dax.engine.api.DaxColumn;
  * @param table   how to compute the table
  * @param orderBy how to sort it; empty to keep the order of computing
  * @param width   how many of the table's first columns are the result's; the others are computed to sort by
+ * @param startAt of {@code START AT}, the values of the first sort keys the first row reaches; empty to start at the
+ *                first row
  */
-public record EvaluatePlan(TablePlan table, List<SortKey> orderBy, int width) {
+public record EvaluatePlan(TablePlan table, List<SortKey> orderBy, int width, List<Object> startAt) {
 
     public EvaluatePlan {
         Objects.requireNonNull(table, "table");
@@ -32,6 +36,16 @@ public record EvaluatePlan(TablePlan table, List<SortKey> orderBy, int width) {
         if (width < 0 || width > table.columns().size()) {
             throw new IllegalArgumentException("width " + width);
         }
+        if (startAt.size() > orderBy.size()) {
+            throw new IllegalArgumentException("START AT has more values than ORDER BY keys");
+        }
+        // a value may be BLANK
+        startAt = Collections.unmodifiableList(new ArrayList<>(startAt));
+    }
+
+    /** A plan starting at its first row. */
+    public EvaluatePlan(TablePlan table, List<SortKey> orderBy, int width) {
+        this(table, orderBy, width, List.of());
     }
 
     /** A plan whose result has all columns of the table. */

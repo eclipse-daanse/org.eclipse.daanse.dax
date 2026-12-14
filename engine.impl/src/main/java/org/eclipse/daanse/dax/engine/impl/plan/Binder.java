@@ -2921,9 +2921,13 @@ public final class Binder {
         List<AddColumns.Added> onRows = new ArrayList<>();
         // of each order, the result column, or minus two minus the column of the cube's or of the rows'
         List<int[]> orders = new ArrayList<>();
+        List<Object> startAt = new ArrayList<>();
         for (OrderByItem item : items) {
             if (item.startAt().isPresent()) {
-                throw notSupported("START AT");
+                if (startAt.size() < orders.size()) {
+                    throw new DaxSemanticException("START AT names the values of the first ORDER BY keys");
+                }
+                startAt.add(constant(item.startAt().get()));
             }
             DaxExpression expression = item.expression();
             Optional<String> name = switch (expression) {
@@ -2973,7 +2977,7 @@ public final class Binder {
         if (!onRows.isEmpty()) {
             sorted = new AddColumns(sorted, width + onCube.size(), onRows);
         }
-        return new EvaluatePlan(sorted, keys, width);
+        return new EvaluatePlan(sorted, keys, width, startAt);
     }
 
     private static int indexOf(List<DaxColumn> columns, String name) {
