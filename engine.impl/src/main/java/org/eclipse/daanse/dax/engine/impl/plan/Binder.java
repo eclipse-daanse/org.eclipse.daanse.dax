@@ -2882,10 +2882,10 @@ public final class Binder {
         }
     }
 
+    /** @return a literal's value: a whole number where it is written without a point or an exponent, else a double */
     private static Object number(BigDecimal value) {
-        BigDecimal stripped = value.stripTrailingZeros();
-        if (stripped.scale() <= 0 && stripped.toBigInteger().bitLength() < 64) {
-            return stripped.longValueExact();
+        if (value.scale() == 0 && value.toBigInteger().bitLength() < 64) {
+            return value.longValueExact();
         }
         return value.doubleValue();
     }
