@@ -20,6 +20,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.stream.Collectors;
 
 import org.eclipse.daanse.dax.engine.api.DaxCancelledException;
 import org.eclipse.daanse.dax.engine.api.DaxException;
@@ -149,8 +150,10 @@ final class DaxQueryStatementImpl implements DaxQueryStatement {
                     .orElseThrow(() -> new DaxSemanticException("the cube '" + cube.get() + "' does not exist"));
         }
         if (cubes.size() != 1) {
-            throw new DaxSemanticException("the catalog has " + cubes.size()
-                    + " cubes; the cube to query must be named, e.g. by the Cube connection property");
+            // neither [MS-SSAS] nor ADOMD.NET has a rule choosing one of several: it is refused, not guessed
+            throw new DaxSemanticException("the catalog has " + cubes.size() + " cubes and the query names none: set"
+                    + " the Cube property (XMLA, or Cube= in the connection string) to one of "
+                    + cubes.stream().map(c -> "'" + c.getName() + "'").collect(Collectors.joining(", ")));
         }
         return cubes.get(0);
     }
