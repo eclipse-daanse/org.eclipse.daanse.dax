@@ -32,9 +32,11 @@ import org.eclipse.daanse.olap.api.tabular.ColumnKind;
  *                  the members' names
  * @param kind      what the values are
  * @param calculated whether the level holds calculated members of the catalog, which are rows too
+ * @param rows      the column whose members are the rows of the table, where it is another one; a value of this
+ *                  column is read from such a member
  */
 public record ModelColumn(String table, String name, String hierarchy, String level, int depth, DaxType type,
-        Optional<String> property, ColumnKind kind, boolean calculated) {
+        Optional<String> property, ColumnKind kind, boolean calculated, Optional<ModelColumn> rows) {
 
     public ModelColumn {
         Objects.requireNonNull(table, "table");
@@ -44,6 +46,33 @@ public record ModelColumn(String table, String name, String hierarchy, String le
         Objects.requireNonNull(type, "type");
         Objects.requireNonNull(property, "property");
         Objects.requireNonNull(kind, "kind");
+        Objects.requireNonNull(rows, "rows");
+    }
+
+    /** A column of a table whose rows are not known to be another column's members. */
+    public ModelColumn(String table, String name, String hierarchy, String level, int depth, DaxType type,
+            Optional<String> property, ColumnKind kind, boolean calculated) {
+        this(table, name, hierarchy, level, depth, type, property, kind, calculated, Optional.empty());
+    }
+
+    /** Two columns are the same column whatever they know of the rows of their table. */
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof ModelColumn that && table.equals(that.table) && name.equals(that.name)
+                && hierarchy.equals(that.hierarchy) && level.equals(that.level) && depth == that.depth
+                && type == that.type && property.equals(that.property) && kind == that.kind
+                && calculated == that.calculated;
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(table, name, hierarchy, level, depth, type, property, kind, calculated);
+    }
+
+    /** @return this column of a table whose rows are the members of {@code rows} */
+    public ModelColumn withRows(ModelColumn rows) {
+        return new ModelColumn(table, name, hierarchy, level, depth, type, property, kind, calculated,
+                Optional.of(rows));
     }
 
     /** A column of a level without calculated members. */

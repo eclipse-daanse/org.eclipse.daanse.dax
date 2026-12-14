@@ -30,14 +30,28 @@ public record ModelTable(String name, List<ModelColumn> columns, List<String> ke
 
     public ModelTable {
         Objects.requireNonNull(name, "name");
-        columns = List.copyOf(columns);
         key = List.copyOf(key);
+        // every other column is read from the members that are the rows
+        columns = withRows(columns, key);
     }
 
     /** A table whose rows are the members of the deepest level its name columns show. */
     public ModelTable(String name, List<ModelColumn> columns) {
         this(name, columns, columns.stream().filter(c -> c.kind() == ColumnKind.NAME)
                 .reduce((a, b) -> b.depth() > a.depth() ? b : a).map(c -> List.of(c.name())).orElse(List.of()));
+    }
+
+    /** @return the columns, each other than the first of the key read from that one's members */
+    private static List<ModelColumn> withRows(List<ModelColumn> columns, List<String> key) {
+        Optional<ModelColumn> rows = key.stream().findFirst()
+                .flatMap(k -> columns.stream().filter(c -> c.name().equalsIgnoreCase(k)).findFirst())
+                .map(r -> new ModelColumn(r.table(), r.name(), r.hierarchy(), r.level(), r.depth(), r.type(),
+                        r.property(), r.kind(), r.calculated()));
+        if (rows.isEmpty()) {
+            return List.copyOf(columns);
+        }
+        ModelColumn row = rows.get();
+        return columns.stream().map(c -> c.name().equalsIgnoreCase(row.name()) ? c : c.withRows(row)).toList();
     }
 
     /**

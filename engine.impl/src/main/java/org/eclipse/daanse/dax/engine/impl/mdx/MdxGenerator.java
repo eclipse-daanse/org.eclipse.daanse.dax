@@ -565,12 +565,48 @@ public final class MdxGenerator {
      *               hierarchy grouped by values
      */
     private static String set(Summarize summarize, Map<String, String> groups) {
-        String set = null;
+        Map<String, List<ModelColumn>> byTable = new LinkedHashMap<>();
         for (ModelColumn column : deepest(summarize.groupBy()).values()) {
-            String members = groups.getOrDefault(column.hierarchy(), column.members());
+            byTable.computeIfAbsent(column.table(), t -> new ArrayList<>()).add(column);
+        }
+        String set = null;
+        for (List<ModelColumn> columns : byTable.values()) {
+            String members = rowsOf(columns, groups);
             set = set == null ? members : "CrossJoin(" + set + ", " + members + ")";
         }
         return set;
+    }
+
+    /**
+     * @param columns the deepest columns of each hierarchy of one table grouped by
+     * @return their members as the rows of the table pair them: the members the key members stand with, one row
+     *         each, so that no cross join of hierarchies of a dimension needs auto-exists to narrow it
+     */
+    private static String rowsOf(List<ModelColumn> columns, Map<String, String> groups) {
+        Optional<ModelColumn> rows = columns.stream().map(ModelColumn::rows).flatMap(Optional::stream).findFirst();
+        if (columns.size() < 2 || rows.isEmpty() || columns.stream().anyMatch(c -> groups.containsKey(c.hierarchy()))) {
+            String set = null;
+            for (ModelColumn column : columns) {
+                String members = groups.getOrDefault(column.hierarchy(), column.members());
+                set = set == null ? members : "CrossJoin(" + set + ", " + members + ")";
+            }
+            return set;
+        }
+        ModelColumn key = rows.get();
+        String row = key.hierarchy() + ".CurrentMember";
+        String tuple = null;
+        for (ModelColumn column : columns) {
+            String members;
+            if (!column.hierarchy().equals(key.hierarchy())) {
+                members = "Exists(" + column.members() + ", {" + row + "})";
+            } else if (column.depth() == key.depth()) {
+                members = "{" + row + "}";
+            } else {
+                members = "{Ancestor(" + row + ", " + column.level() + ")}";
+            }
+            tuple = tuple == null ? members : "CrossJoin(" + tuple + ", " + members + ")";
+        }
+        return "Generate(" + key.members() + ", " + tuple + ")";
     }
 
     private static String conditionAndTop(String set, Summarize summarize) {
@@ -624,7 +660,16 @@ public final class MdxGenerator {
         for (ModelColumn column : columns) {
             deepest.merge(column.hierarchy(), column, (a, b) -> b.depth() > a.depth() ? b : a);
         }
-        return deepest;
+        // the hierarchies of one table side by side, as its rows give them together
+        Map<String, ModelColumn> byTable = new LinkedHashMap<>();
+        for (String table : deepest.values().stream().map(ModelColumn::table).distinct().toList()) {
+            deepest.forEach((hierarchy, column) -> {
+                if (column.table().equals(table)) {
+                    byTable.put(hierarchy, column);
+                }
+            });
+        }
+        return byTable;
     }
 
     /**

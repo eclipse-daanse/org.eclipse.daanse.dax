@@ -327,6 +327,14 @@ class MdxGeneratorTest {
                         + "SELECT {[Measures].[DAX N]} ON COLUMNS FROM [C]");
     }
 
+    /** The columns of two hierarchies of a table are paired by the key members, not by auto-exists. */
+    @Test
+    void theHierarchiesOfATableArePairedByItsKeyMembers() throws Exception {
+        assertThat(mdx("EVALUATE 'Store'", stores())).isEqualTo("SELECT {} ON COLUMNS, "
+                + "Generate([Store].[City].Members, CrossJoin({[Store].CurrentMember}, "
+                + "Exists([Store Type].[Type].Members, {[Store].CurrentMember}))) ON ROWS FROM [C]");
+    }
+
     /** A property is aggregated in its own type over the rows. */
     @Test
     void aPropertyIsSummedTypedOverTheRows() throws Exception {
