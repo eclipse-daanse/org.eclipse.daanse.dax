@@ -525,6 +525,9 @@ public final class MdxGenerator {
             if (measure.expression() instanceof ColumnAggregate aggregate) {
                 sources.add(aggregate.distinctValues() ? new ValueSource.DistinctValues(i)
                         : new ValueSource.CellValue(i, Optional.of(aggregate.type())));
+            } else if (measure.expression() instanceof MeasureValue value) {
+                // a stored measure's cells in the type of its kind
+                sources.add(new ValueSource.CellValue(i, value.measure().cellType()));
             } else {
                 sources.add(new ValueSource.CellValue(i));
             }

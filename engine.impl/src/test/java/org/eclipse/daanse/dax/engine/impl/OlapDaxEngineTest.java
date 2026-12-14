@@ -29,6 +29,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -45,6 +46,7 @@ import org.eclipse.daanse.dax.engine.api.DaxResult;
 import org.eclipse.daanse.dax.engine.api.DaxSemanticException;
 import org.eclipse.daanse.dax.engine.api.DaxSyntaxException;
 import org.eclipse.daanse.dax.engine.api.DaxTable;
+import org.eclipse.daanse.olap.api.aggregator.Aggregator;
 import org.eclipse.daanse.olap.api.catalog.CatalogReader;
 import org.eclipse.daanse.olap.api.connection.Connection;
 import org.eclipse.daanse.olap.api.element.Cube;
@@ -390,6 +392,22 @@ class OlapDaxEngineTest {
                     "[Bikes]");
             assertThat(rows(table)).containsExactly(List.of("Bikes", 40.0, true),
                     java.util.Arrays.asList("Clothes", null, false));
+        }
+    }
+
+    @Test
+    void aStoredMeasureOfWholeNumbersHasWholeCellsWhateverTypeTheSourceSumsThemIn() throws Exception {
+        Member units = measure("Units");
+        Aggregator sum = mock(Aggregator.class);
+        when(sum.getName()).thenReturn("sum");
+        when(units.getPropertyValue("AGGREGATION_TYPE")).thenReturn(sum);
+        when(units.getPropertyValue("DATATYPE")).thenReturn("Integer");
+        when(cube.getMeasures()).thenReturn(List.of(units));
+        CellSet cellSet = cellSet(null, new Object[][] { { new BigDecimal("60398") } });
+        when(olapStatement.executeQuery(anyString())).thenReturn(cellSet);
+        try (DaxQueryStatement statement = engine.createStatement(connection, Map.of());
+                DaxResult result = statement.execute("EVALUATE ROW(\"U\", [Units])")) {
+            assertThat(rows(result.nextTable())).containsExactly(List.of(60398L));
         }
     }
 

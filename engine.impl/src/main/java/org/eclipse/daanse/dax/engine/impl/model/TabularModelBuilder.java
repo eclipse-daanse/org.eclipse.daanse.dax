@@ -101,7 +101,8 @@ public final class TabularModelBuilder {
                     ? MeasureDecomposition.of(measure, cubeMeasures)
                     : Optional.empty();
             measures.add(new ModelMeasure(measure.getName(), measure.getUniqueName(), !measure.isCalculated(),
-                    measureType(measure), decomposition));
+                    measureType(measure), decomposition,
+                    measure.isCalculated() ? Optional.empty() : cellType(measure)));
         }
         return new TabularModel(MdxNames.quote(cube.getName()), tables, measures, formatStrings);
     }
@@ -158,6 +159,20 @@ public final class TabularModelBuilder {
     }
 
     /**
+     * The type of a stored measure's cells, as Analysis Services answers them: a count and a sum of whole numbers
+     * whole, an average a double; empty where the cell's value has its own, the source's, type.
+     */
+    static Optional<DaxType> cellType(Member measure) {
+        String aggregator = aggregatorOf(measure);
+        return switch (aggregator) {
+        case "count", "distinct-count" -> Optional.of(DaxType.INTEGER);
+        case "avg" -> Optional.of(DaxType.DOUBLE);
+        case "sum", "min", "max" -> sourceType(measure).filter(DaxType.INTEGER::equals);
+        default -> Optional.empty();
+        };
+    }
+
+    /**
      * How the measure rolls up, as the CSDL reads it: from the measure where it carries an aggregator, else from the
      * property every measure answers; {@code None} for neither.
      */
@@ -175,7 +190,7 @@ public final class TabularModelBuilder {
             return switch (name) {
             case "UNDEFINED", "String" -> Optional.of(DaxType.STRING);
             case "NUMERIC" -> Optional.of(DaxType.DECIMAL);
-            case "Integer" -> Optional.of(DaxType.INTEGER);
+            case "Integer", "INTEGER" -> Optional.of(DaxType.INTEGER);
             case "Boolean" -> Optional.of(DaxType.BOOLEAN);
             case "Date", "Time", "Timestamp" -> Optional.of(DaxType.DATETIME);
             default -> Optional.empty();

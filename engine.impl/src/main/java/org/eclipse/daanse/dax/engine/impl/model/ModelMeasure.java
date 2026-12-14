@@ -35,13 +35,20 @@ import org.eclipse.daanse.dax.engine.api.DaxType;
  *                      empty for a stored measure or another calculated one
  */
 public record ModelMeasure(String name, String uniqueName, boolean stored, DaxType type,
-        Optional<MeasureDecomposition> decomposition) {
+        Optional<MeasureDecomposition> decomposition, Optional<DaxType> cellType) {
 
     public ModelMeasure {
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(uniqueName, "uniqueName");
         Objects.requireNonNull(type, "type");
         Objects.requireNonNull(decomposition, "decomposition");
+        Objects.requireNonNull(cellType, "cellType");
+    }
+
+    /** A measure whose cells have the type of their values. */
+    public ModelMeasure(String name, String uniqueName, boolean stored, DaxType type,
+            Optional<MeasureDecomposition> decomposition) {
+        this(name, uniqueName, stored, type, decomposition, Optional.empty());
     }
 
     /** A measure not known to be computed of stored measures. */
