@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -2667,16 +2668,62 @@ public final class Binder {
      *         key attribute, one for each row, as the cube computes it for the row
      */
     private ScalarPlan countRows(FunctionCall call, List<DaxColumn> row) throws DaxSemanticException {
-        String name = switch (onlyArgument(call, "COUNTROWS takes one table")) {
-        case Entity entity -> entity.name();
-        case Keyword keyword -> keyword.name();
-        default -> throw notSupported("COUNTROWS of an expression of kind " + kind(call.arguments().get(0)));
-        };
+        DaxExpression table = onlyArgument(call, "COUNTROWS takes one table");
         if (row == null) {
             throw notSupported("the function COUNTROWS" + where(row));
         }
-        ModelColumn rows = rowsOf(name);
-        return new ColumnAggregate(Aggregation.ROWS, rows, rows);
+        Optional<String> name = tableName(table);
+        if (name.isPresent()) {
+            ModelColumn rows = rowsOf(name.get());
+            return new ColumnAggregate(Aggregation.ROWS, rows, rows);
+        }
+        return countOfMembers(table);
+    }
+
+    private static Optional<String> tableName(DaxExpression table) {
+        return switch (table) {
+        case Entity entity -> Optional.of(entity.name());
+        case Keyword keyword -> Optional.of(keyword.name());
+        default -> Optional.empty();
+        };
+    }
+
+    /**
+     * @return {@code COUNTROWS} of the distinct members of one hierarchy: {@code VALUES} or {@code DISTINCT} of a
+     *         table, of a column of a member, or {@code SUMMARIZE} of a table by such columns of one hierarchy; the
+     *         count of the existing members of the deepest level, as each has one member of each level above it
+     */
+    private ScalarPlan countOfMembers(DaxExpression table) throws DaxSemanticException {
+        if (table instanceof FunctionCall call) {
+            String function = call.functionName().toUpperCase(Locale.ROOT);
+            List<DaxExpression> arguments = call.arguments();
+            List<DaxExpression> grouped = null;
+            if ((function.equals("VALUES") || function.equals("DISTINCT")) && arguments.size() == 1) {
+                Optional<String> name = tableName(arguments.get(0));
+                if (name.isPresent()) {
+                    ModelColumn rows = rowsOf(name.get());
+                    return new ColumnAggregate(Aggregation.ROWS, rows, rows);
+                }
+                grouped = arguments;
+            } else if (function.equals("SUMMARIZE") && arguments.size() > 1
+                    && tableName(arguments.get(0)).isPresent()) {
+                grouped = arguments.subList(1, arguments.size());
+            }
+            if (grouped != null && grouped.stream().allMatch(Identifier.class::isInstance)) {
+                List<ModelColumn> columns = new ArrayList<>();
+                for (DaxExpression column : grouped) {
+                    columns.add(column((Identifier) column));
+                }
+                if (columns.stream().allMatch(ModelColumn::ofTheMember)
+                        && columns.stream().map(ModelColumn::hierarchy).distinct().count() == 1) {
+                    ModelColumn deepest = columns.stream().max(Comparator.comparingInt(ModelColumn::depth))
+                            .orElseThrow();
+                    return new ColumnAggregate(Aggregation.ROWS, deepest, deepest);
+                }
+            }
+        }
+        throw notSupported("COUNTROWS of an expression of kind " + kind(table)
+                + " other than VALUES, DISTINCT or SUMMARIZE of the members of one hierarchy");
     }
 
     private ScalarPlan in(BooleanExpression in, List<DaxColumn> row) throws DaxSemanticException {
