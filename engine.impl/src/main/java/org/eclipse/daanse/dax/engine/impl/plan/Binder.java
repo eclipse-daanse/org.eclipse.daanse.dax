@@ -446,6 +446,7 @@ public final class Binder {
         List<String> named = new ArrayList<>();
         List<Integer> subtotals = new ArrayList<>();
         Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        int firstNamed = i;
         for (; i < arguments.size(); i += 2) {
             String name = columnName(arguments.get(i), "SUMMARIZE");
             if (!names.add(name)) {
@@ -468,7 +469,16 @@ public final class Binder {
                     .orElseThrow(() -> notSupported("SUMMARIZE with an expression of kind " + kind(expression)
                             + " of no measure"));
             if (!onCube(onCube)) {
-                throw notSupported("SUMMARIZE with arithmetic or functions of measures; ADDCOLUMNS of it computes them");
+                // as DAX recommends: the groups of SUMMARIZE, the columns added to them
+                if (!rolled.isEmpty() || subtotals.stream().anyMatch(Objects::nonNull)
+                        || arguments.subList(firstNamed, arguments.size()).stream().anyMatch(a -> a instanceof
+                                FunctionCall c && c.functionName().equalsIgnoreCase("ISSUBTOTAL"))) {
+                    throw notSupported("SUMMARIZE with ROLLUP or ISSUBTOTAL and arithmetic or functions of measures");
+                }
+                List<DaxExpression> added = new ArrayList<>();
+                added.add(new Rewritten("SUMMARIZE", List.copyOf(arguments.subList(0, firstNamed))));
+                added.addAll(arguments.subList(firstNamed, arguments.size()));
+                return addColumns(added);
             }
             measures.add(new NamedMeasure(name, onCube));
             subtotals.add(null);
@@ -1783,6 +1793,10 @@ public final class Binder {
             throw new DaxSemanticException("ALL takes columns of one table");
         }
         return summarize(columns, List.of());
+    }
+
+    /** A call the binder writes in place of one the query has, as one DAX recommends. */
+    private record Rewritten(String functionName, List<DaxExpression> arguments) implements FunctionCall {
     }
 
     /** @return whether the expression is or holds {@code ALL} as a table */

@@ -700,7 +700,7 @@ class BinderTest {
             "EVALUATE {NOT(\"x\")}|NOT cannot convert the value 'x' of type STRING to TRUE/FALSE", //
             "EVALUATE ROW(\"x\", IF(1, 2, 3, 4))|IF takes a condition, a value if TRUE and one if FALSE", //
             "EVALUATE ROW(\"x\", 1 + \"Bikes\")|+ cannot convert the value 'Bikes' of type STRING to a number", //
-            "EVALUATE SUMMARIZE('Product', 'Product'[Category], \"x\", [Sales Amount] + 1)|SUMMARIZE with arithmetic or functions of measures; ADDCOLUMNS of it computes them is not supported yet" })
+            "EVALUATE SUMMARIZE('Product', ROLLUP('Product'[Category]), \"x\", [Sales Amount] + 1)|SUMMARIZE with ROLLUP or ISSUBTOTAL and arithmetic or functions of measures is not supported yet" })
     void reportsWhatDoesNotFit(String dax, String message) {
         assertThatThrownBy(() -> bind(dax)).isInstanceOf(DaxSemanticException.class).hasMessage(message);
     }
