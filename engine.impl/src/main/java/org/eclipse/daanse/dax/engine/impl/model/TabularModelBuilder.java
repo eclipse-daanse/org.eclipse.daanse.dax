@@ -21,6 +21,7 @@ import java.util.Optional;
 import org.eclipse.daanse.dax.engine.api.DaxType;
 import org.eclipse.daanse.dax.engine.impl.mdx.MdxNames;
 import org.eclipse.daanse.olap.api.DataTypeJdbc;
+import org.eclipse.daanse.olap.api.aggregator.Aggregator;
 import org.eclipse.daanse.olap.api.catalog.CatalogReader;
 import org.eclipse.daanse.olap.api.element.Cube;
 import org.eclipse.daanse.olap.api.element.Level;
@@ -135,7 +136,7 @@ public final class TabularModelBuilder {
      * else by the type of the measure's source.
      */
     static DaxType measureType(Member measure) {
-        String aggregator = measure instanceof StoredMeasure stored ? stored.getAggregateFunction() : "None";
+        String aggregator = aggregatorOf(measure);
         Optional<DaxType> source = sourceType(measure);
         return switch (aggregator) {
         case "count", "distinct-count" -> DaxType.INTEGER;
@@ -145,6 +146,18 @@ public final class TabularModelBuilder {
         case "listagg" -> DaxType.STRING;
         default -> DaxType.DECIMAL;
         };
+    }
+
+    /**
+     * How the measure rolls up, as the CSDL reads it: from the measure where it carries an aggregator, else from the
+     * property every measure answers; {@code None} for neither.
+     */
+    private static String aggregatorOf(Member measure) {
+        if (measure instanceof StoredMeasure stored && stored.getAggregateFunction() != null) {
+            return stored.getAggregateFunction();
+        }
+        return measure.getPropertyValue("AGGREGATION_TYPE") instanceof Aggregator aggregator
+                && aggregator.getName() != null ? aggregator.getName() : "None";
     }
 
     private static Optional<DaxType> sourceType(Member measure) {

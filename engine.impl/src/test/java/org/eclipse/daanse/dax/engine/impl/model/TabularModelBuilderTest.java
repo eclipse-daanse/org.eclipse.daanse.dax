@@ -31,6 +31,7 @@ import java.util.Set;
 
 import org.assertj.core.groups.Tuple;
 import org.eclipse.daanse.dax.engine.api.DaxType;
+import org.eclipse.daanse.olap.api.aggregator.Aggregator;
 import org.eclipse.daanse.olap.api.catalog.CatalogReader;
 import org.eclipse.daanse.olap.api.element.Cube;
 import org.eclipse.daanse.olap.api.element.Dimension;
@@ -381,5 +382,17 @@ class TabularModelBuilderTest {
             when(call.getArg(i)).thenReturn(args[i]);
         }
         return call;
+    }
+
+    @Test
+    void aStoredMeasureWithoutAnAggregatorIsTypedByTheAggregatorItAnswers() {
+        StoredMeasure measure = mock(StoredMeasure.class);
+        Aggregator count = mock(
+                Aggregator.class);
+        when(count.getName()).thenReturn("count");
+        when(measure.getPropertyValue("AGGREGATION_TYPE")).thenReturn(count);
+
+        assertThat(TabularModelBuilder.measureType(measure)).isEqualTo(DaxType.INTEGER);
+        assertThat(TabularModelBuilder.measureType(mock(StoredMeasure.class))).as("neither").isEqualTo(DaxType.DECIMAL);
     }
 }
