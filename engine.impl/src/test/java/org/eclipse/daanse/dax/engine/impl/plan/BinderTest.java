@@ -412,6 +412,17 @@ class BinderTest {
     }
 
     @Test
+    void topNByAMeasureAndAColumnIsComputedOnTheRows() throws Exception {
+        // the measure a hidden column of the grouping, the rows ordered by it, then by the column
+        assertThat(single("EVALUATE TOPN(1, 'Product', [Sales Amount], 'Product'[Category], ASC)"))
+                .isEqualTo(new TopN(new Summarize(List.of(CATEGORY, SUBCATEGORY), List.of())
+                        .withAdded(List.of(new NamedMeasure("TOPN 1", SALES_AMOUNT))), 1,
+                        List.of(new SortKey(2, false), new SortKey(0, true)), 0, List.of(0, 1)));
+        assertThat(((ConstantTable) single("EVALUATE TOPN(1, {(1, \"a\"), (2, \"b\")}, 7)")).rows())
+                .as("a constant orders nothing: every row is tied").hasSize(2);
+    }
+
+    @Test
     void topNOfConstantTableKeepsTies() throws Exception {
         ConstantTable table = (ConstantTable) single(
                 "EVALUATE TOPN(2, {(1, \"a\"), (3, \"b\"), (2, \"c\"), (2, \"d\"), (BLANK(), \"e\")}, [Value1])");
@@ -632,9 +643,9 @@ class BinderTest {
             "EVALUATE TOPN(1, 'Product')|TOPN takes a number of rows, a table and expressions to order by", //
             "EVALUATE TOPN(\"x\", 'Product', 'Product'[Category])|TOPN takes a number of rows", //
             "EVALUATE TOPN(1, 'Product', 'Date'[Year])|the column Date[Year] is not in the table the condition is computed on", //
-            "EVALUATE TOPN(1, 'Product', [Sales Amount], 'Product'[Category])|TOPN by a measure and other expressions is not supported yet", //
-            "EVALUATE TOPN(1, {1}, [Sales Amount])|TOPN by a measure of other than a grouping of columns, e.g. VALUES is not supported yet", //
-            "EVALUATE TOPN(1, FILTER('Product', 'Product'[Category] = \"Bikes\"), [Sales Amount])|TOPN by a measure of other than a grouping of columns, e.g. VALUES is not supported yet", //
+            "EVALUATE TOPN(1, ROW(\"S\", [Sales Amount]), [Unit Sales])|TOPN by a measure of ROW is not supported yet", //
+            "EVALUATE TOPN(1, {1}, [Sales Amount])|TOPN of a table constructor by a measure is not supported yet", //
+            "EVALUATE TOPN(1, 'Product', [Sales Amount] IN {1})|TOPN by a measure in an expression with columns, IN, BLANK or dates is not supported yet", //
             "EVALUATE FILTER(TOPN(1, 'Product', [Sales Amount]), [Unit Sales] > 1)|FILTER of TOPN by a measure is not supported yet", //
             "EVALUATE SUMMARIZECOLUMNS('Product'[Category], \"x\", [Sales Amount] IN {1})|SUMMARIZECOLUMNS with a measure in an expression with IN, BLANK or dates is not supported yet", //
             "EVALUATE SUMMARIZECOLUMNS('Product'[Category], \"x\", 1)|SUMMARIZECOLUMNS with an expression of kind NumericLiteral of no measure is not supported yet", //

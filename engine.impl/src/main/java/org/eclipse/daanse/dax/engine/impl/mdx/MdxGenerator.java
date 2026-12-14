@@ -55,8 +55,8 @@ import org.eclipse.daanse.dax.model.api.expression.LogicalExpression.LogicalOper
  * of its hierarchies on the rows axis, {@code NON EMPTY} when it has measures.
  * Of the columns of one hierarchy only the deepest level goes on the axis; the
  * others are read from the ancestors of its members. Its condition filters
- * the rows set by MDX {@code Filter}, its top then by {@code TopCount} or
- * {@code BottomCount} of the groups where the measure is not empty. A result
+ * the rows set by MDX {@code Filter}, its top then as DAX keeps it, by
+ * {@code TopCount} or {@code BottomCount} with the groups tied and BLANK. A result
  * expression other than a measure is a calculated member of {@code WITH},
  * e.g. {@code ISBLANK} of a measure is {@code IsEmpty} of it. Added measures
  * follow the measures on the columns axis. An aggregation of a column is one
@@ -625,12 +625,36 @@ public final class MdxGenerator {
             set = "Filter(" + set + ", " + condition(summarize.condition().get(), summarize.groupBy(), current) + ")";
         }
         if (summarize.top().isPresent()) {
-            Summarize.Top top = summarize.top().get();
-            String measure = top.measure().uniqueName();
-            set = (top.ascending() ? "BottomCount(" : "TopCount(") + "NonEmpty(" + set + ", {" + measure + "}), "
-                    + top.count() + ", " + measure + ")";
+            set = top(set, summarize.top().get());
         }
         return set;
+    }
+
+    /**
+     * The first groups as DAX {@code TOPN} keeps them: those tied with the last too, BLANK the lowest value, so that
+     * its groups are kept where they reach the count. Descending: all groups where fewer than the count are not
+     * BLANK, else those not BLANK as high as the last of {@code TopCount}. Ascending: the BLANK ones, and where fewer
+     * than the count, those not BLANK as low as the last of {@code BottomCount} of the rest. The set is computed in
+     * the context of each of its tuples again: it must not depend on the current members of its own hierarchies; the
+     * last value is computed once ({@code Cache}).
+     */
+    private static String top(String set, Summarize.Top top) {
+        long count = top.count();
+        if (count <= 0) {
+            return "Head(" + set + ", 0)";
+        }
+        String measure = top.measure().uniqueName();
+        String nonEmpty = "NonEmpty(" + set + ", {" + measure + "})";
+        if (!top.ascending()) {
+            return "Union(Head(" + set + ", IIf(Count(" + nonEmpty + ") < " + count + ", Count(" + set + "), 0)), "
+                    + "Filter(" + nonEmpty + ", " + measure + " >= Cache(Min(TopCount(" + nonEmpty + ", " + count
+                    + ", " + measure + "), " + measure + "))))";
+        }
+        String blanks = "(Count(" + set + ") - Count(" + nonEmpty + "))";
+        return "Union(Filter(" + set + ", IsEmpty(" + measure + ")), Head(Filter(" + nonEmpty + ", " + measure
+                + " <= Cache(Max(BottomCount(" + nonEmpty + ", IIf(" + blanks + " < " + count + ", " + count + " - "
+                + blanks + ", 1), " + measure + "), " + measure + "))), IIf(" + blanks + " < " + count + ", Count("
+                + nonEmpty + "), 0)))";
     }
 
     /** @return the set of the members of a filter table, see {@link Summarize#filters()} */

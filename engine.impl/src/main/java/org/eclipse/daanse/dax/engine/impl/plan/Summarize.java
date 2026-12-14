@@ -36,8 +36,8 @@ import org.eclipse.daanse.dax.model.api.expression.LogicalExpression.LogicalOper
  * measures, every combination of the columns' values is a group. With a
  * condition, only the groups for which the cube computes it TRUE are kept, as
  * {@code FILTER} by measures keeps them. With a top, only the first groups by a
- * measure are kept, of those where it is not BLANK, as MDX {@code TopCount}
- * keeps them; ties beyond the count are not.
+ * measure are kept, as {@code TOPN} keeps them: with those tied with the last,
+ * BLANK lower than any value.
  * </p>
  * <p>
  * Filter tables, as of {@code SUMMARIZECOLUMNS}, filter the cube before

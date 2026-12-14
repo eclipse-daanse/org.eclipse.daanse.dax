@@ -89,7 +89,7 @@ import org.eclipse.daanse.dax.model.api.expression.VariableReference;
  * references, {@code DISTINCT} of a column or of a supported table,
  * {@code VALUES} of a column or a table name, {@code FILTER} of a supported
  * table by a condition on its columns and, computed by the cube, on measures,
- * {@code TOPN} of a supported table by its columns and measures, {@code SAMPLE}
+ * {@code TOPN} of a supported table by expressions of its columns and measures, {@code SAMPLE}
  * of one by its columns, {@code SUMMARIZE} of a table, its {@code VALUES} or
  * {@code DISTINCT} or a grouping by its columns and measures, filter tables
  * of {@code SUMMARIZECOLUMNS} of these, {@code KEEPFILTERS} of a filter table
@@ -713,7 +713,8 @@ public final class Binder {
         case Generate generate when computesByProperties(generate) -> grouping(generate).<TablePlan>map(s -> s)
                 .orElse(generate);
         case Filter filter -> new Filter(groupingProperties(filter.source()), filter.condition());
-        case TopN topN -> new TopN(groupingProperties(topN.source()), topN.count(), topN.keys(), topN.partition());
+        case TopN topN -> new TopN(groupingProperties(topN.source()), topN.count(), topN.keys(), topN.partition(),
+                topN.shown());
         case Sample sample -> new Sample(groupingProperties(sample.source()), sample.count(), sample.keys());
         case Rollup rollup -> new Rollup(rollup.levels().stream().map(Binder::groupingProperties).toList(),
                 rollup.keys(), rollup.rolled());
@@ -902,10 +903,17 @@ public final class Binder {
     private static TablePlan perRow(TablePlan outer, TablePlan inner) throws DaxSemanticException {
         int width = outer.columns().size();
         return switch (inner) {
+        // the members of an inner level of an outer hierarchy depend on the outer row, which MDX Filter changes
+        case Summarize summarize when summarize.top().isPresent() && sharesHierarchies(outer, summarize) ->
+            perRow(outer, onRows(summarize));
         case Summarize summarize when summarize.filters().isEmpty() -> new Generate(outer, summarize);
-        case TopN topN -> new TopN(perRow(outer, topN.source()), topN.count(),
-                topN.keys().stream().map(k -> new SortKey(k.column() + width, k.ascending())).toList(),
-                width + topN.partition());
+        case TopN topN -> {
+            List<Integer> shown = new ArrayList<>(TopN.all(width));
+            topN.shown().forEach(c -> shown.add(c + width));
+            yield new TopN(perRow(outer, topN.source()), topN.count(),
+                    topN.keys().stream().map(k -> new SortKey(k.column() + width, k.ascending())).toList(),
+                    width + topN.partition(), shown);
+        }
         case AddColumns addColumns -> {
             List<AddColumns.Added> added = new ArrayList<>();
             for (AddColumns.Added column : addColumns.added()) {
@@ -925,6 +933,23 @@ public final class Binder {
                 + "e.g. VALUES, TOPN or FILTER by a measure, SUMMARIZE, SUMMARIZECOLUMNS without filter tables or ROW,"
                 + " or TOPN, FILTER or ADDCOLUMNS of one");
         };
+    }
+
+    /** @return whether the grouping groups by a hierarchy of the outer table */
+    private static boolean sharesHierarchies(TablePlan outer, Summarize inner) {
+        Set<String> hierarchies = new HashSet<>();
+        Summarize.filterColumns(outer).forEach(c -> hierarchies.add(c.hierarchy()));
+        return inner.groupBy().stream().anyMatch(c -> hierarchies.contains(c.hierarchy()));
+    }
+
+    /** @return the first groups of a grouping by a measure, chosen on its rows: the measure a hidden column */
+    private static TablePlan onRows(Summarize topped) throws DaxSemanticException {
+        Summarize.Top top = topped.top().orElseThrow();
+        Summarize all = new Summarize(topped.groupBy(), topped.measures(), topped.condition(), Optional.empty(),
+                topped.filters(), topped.added());
+        int width = all.columns().size();
+        return new TopN(all.withAdded(List.of(new NamedMeasure("TOPN 1", top.measure()))), top.count(),
+                List.of(new SortKey(width, top.ascending())), 0, TopN.all(width));
     }
 
     /** @return the plan on rows with more columns before */
@@ -1209,7 +1234,8 @@ public final class Binder {
         }
         // the rows are computed as before, of the filtered source
         case Filter filter -> new Filter(calculated(filter.source(), filters, within), filter.condition());
-        case TopN topN -> new TopN(calculated(topN.source(), filters, within), topN.count(), topN.keys(), topN.partition());
+        case TopN topN -> new TopN(calculated(topN.source(), filters, within), topN.count(), topN.keys(),
+                topN.partition(), topN.shown());
         case Sample sample -> new Sample(calculated(sample.source(), filters, within), sample.count(), sample.keys());
         case Rollup rollup -> {
             List<TablePlan> levels = new ArrayList<>();
@@ -1670,6 +1696,10 @@ public final class Binder {
         };
     }
 
+    /**
+     * {@code TOPN}: by one measure of a grouping computed by the cube, so that it is a filter table too; else on the
+     * rows, each order expression a hidden column of them, the cube's measures computed for each row
+     */
     private TablePlan topN(List<DaxExpression> arguments) throws DaxSemanticException {
         if (arguments.size() < 3) {
             throw new DaxSemanticException("TOPN takes a number of rows, a table and expressions to order by");
@@ -1678,39 +1708,69 @@ public final class Binder {
             throw new DaxSemanticException("TOPN takes a number of rows");
         }
         TablePlan source = table(withoutKeepFilters(arguments.get(1)));
-        List<SortKey> keys = new ArrayList<>();
-        List<Summarize.Top> byMeasure = new ArrayList<>();
+        List<DaxColumn> columns = source.columns();
+        int width = columns.size();
+        List<ScalarPlan> orders = new ArrayList<>();
+        List<Boolean> ascending = new ArrayList<>();
         for (int i = 2; i < arguments.size(); i++) {
             DaxExpression expression = arguments.get(i);
             // descending unless told
-            boolean ascending = false;
+            boolean up = false;
             if (i + 1 < arguments.size() && isOrder(arguments.get(i + 1))) {
-                ascending = ascending(arguments.get(++i));
+                up = ascending(arguments.get(++i));
             }
-            switch (scalar(expression, source.columns())) {
-            case ColumnValue column -> keys.add(new SortKey(column.column(), ascending));
-            case MeasureValue measure -> byMeasure.add(new Summarize.Top(count.longValue(), measure.measure(), ascending));
-            default -> throw notSupported("TOPN by an expression of kind " + kind(expression));
+            orders.add(measureScalar(expression, columns));
+            ascending.add(up);
+        }
+        if (orders.size() == 1 && orders.get(0) instanceof MeasureValue measure
+                && source instanceof Summarize summarize && !summarize.groupBy().isEmpty()
+                && summarize.top().isEmpty() && summarize.filters().isEmpty()) {
+            return summarize.topped(new Summarize.Top(count.longValue(), measure.measure(), ascending.get(0)));
+        }
+        // a constant orders nothing; the cube's columns come before those computed on the rows
+        List<NamedMeasure> onCube = new ArrayList<>();
+        List<AddColumns.Added> onRows = new ArrayList<>();
+        for (int i = 0; i < orders.size(); i++) {
+            ScalarPlan order = orders.get(i);
+            if (order instanceof ColumnValue || order instanceof Constant) {
+                continue;
+            }
+            if (usesMeasure(order)) {
+                if (!onCube(order)) {
+                    throw notSupported("TOPN by a measure in an expression with columns, IN, BLANK or dates");
+                }
+                onCube.add(new NamedMeasure("TOPN " + (i + 1), order));
+            } else {
+                onRows.add(new AddColumns.Added("TOPN " + (i + 1), order, type(order, columns)));
             }
         }
-        if (!byMeasure.isEmpty()) {
-            // computed by the cube, as MDX TopCount
-            if (byMeasure.size() > 1 || !keys.isEmpty()) {
-                throw notSupported("TOPN by a measure and other expressions");
+        List<SortKey> keys = new ArrayList<>();
+        int cube = 0;
+        int rows = 0;
+        for (int i = 0; i < orders.size(); i++) {
+            ScalarPlan order = orders.get(i);
+            if (order instanceof ColumnValue column) {
+                keys.add(new SortKey(column.column(), ascending.get(i)));
+            } else if (!(order instanceof Constant)) {
+                int column = usesMeasure(order) ? width + cube++ : width + onCube.size() + rows++;
+                keys.add(new SortKey(column, ascending.get(i)));
             }
-            if (!(source instanceof Summarize summarize) || summarize.groupBy().isEmpty()
-                    || summarize.top().isPresent()) {
-                throw notSupported("TOPN by a measure of other than a grouping of columns, e.g. VALUES");
-            }
-            if (!summarize.filters().isEmpty()) {
-                throw notSupported("TOPN by a measure of SUMMARIZECOLUMNS with filter tables");
-            }
-            return summarize.topped(byMeasure.get(0));
         }
-        TopN topN = new TopN(source, count.longValue(), keys);
-        if (source instanceof ConstantTable constant) {
-            // nothing to query: computed right away
-            return new ConstantTable(topN.columns(), topN.apply(constant.rows()));
+        TablePlan ordered = onCube.isEmpty() ? source : withAdded(source, onCube, "TOPN");
+        if (!onRows.isEmpty()) {
+            ordered = new AddColumns(ordered, width + onCube.size(), onRows);
+        }
+        TopN topN = new TopN(ordered, count.longValue(), keys, 0, TopN.all(width));
+        // nothing to query: computed right away
+        try {
+            if (ordered instanceof ConstantTable constant) {
+                return new ConstantTable(topN.columns(), topN.apply(constant.rows()));
+            }
+            if (ordered instanceof AddColumns added && added.source() instanceof ConstantTable constant) {
+                return new ConstantTable(topN.columns(), topN.apply(added.apply(constant.rows())));
+            }
+        } catch (DaxExecutionException e) {
+            throw new DaxSemanticException(e.getMessage(), e);
         }
         return topN;
     }
@@ -1747,7 +1807,7 @@ public final class Binder {
             }
         }
         if (!onCube.isEmpty()) {
-            source = withAdded(source, onCube);
+            source = withAdded(source, onCube, "ADDCOLUMNS");
             if (onCube.size() == added.size()) {
                 // the cube's columns are the last ones, in order
                 return source;
@@ -1765,22 +1825,34 @@ public final class Binder {
         return addColumns;
     }
 
-    /** @return the table computing the measures too, as its last columns, for the rows it has */
-    private static TablePlan withAdded(TablePlan table, List<NamedMeasure> measures) throws DaxSemanticException {
+    /**
+     * @param function the function adding them, for its refusal
+     * @return the table computing the measures too, as its last columns, for the rows it has
+     */
+    private static TablePlan withAdded(TablePlan table, List<NamedMeasure> measures, String function)
+            throws DaxSemanticException {
         return switch (table) {
         case Summarize summarize when summarize.groupBy().isEmpty() ->
-            throw notSupported("ADDCOLUMNS by a measure of ROW");
-        // the filter tables filter within SUMMARIZECOLUMNS only, not the measures of ADDCOLUMNS
+            throw notSupported(function + " by a measure of ROW");
+        // the filter tables filter within SUMMARIZECOLUMNS only, not the measures added
         case Summarize summarize when !summarize.filters().isEmpty() ->
-            throw notSupported("ADDCOLUMNS by a measure of SUMMARIZECOLUMNS with filter tables");
+            throw notSupported(function + " by a measure of SUMMARIZECOLUMNS with filter tables");
         case Summarize summarize -> summarize.withAdded(measures);
         // the columns are added after those the filter and the order refer to
-        case Filter filter -> new Filter(withAdded(filter.source(), measures), filter.condition());
-        case TopN topN -> new TopN(withAdded(topN.source(), measures), topN.count(), topN.keys(), topN.partition());
-        case Rollup rollup -> throw notSupported("ADDCOLUMNS by a measure of SUMMARIZE with ROLLUP");
-        case Sample sample -> new Sample(withAdded(sample.source(), measures), sample.count(), sample.keys());
-        case AddColumns addColumns -> throw notSupported("ADDCOLUMNS by a measure of ADDCOLUMNS computing columns");
-        case ConstantTable constant -> throw notSupported("ADDCOLUMNS of a table constructor by a measure");
+        case Filter filter -> new Filter(withAdded(filter.source(), measures, function), filter.condition());
+        case TopN topN -> {
+            List<Integer> shown = new ArrayList<>(topN.shown());
+            int width = topN.source().columns().size();
+            for (int i = 0; i < measures.size(); i++) {
+                shown.add(width + i);
+            }
+            yield new TopN(withAdded(topN.source(), measures, function), topN.count(), topN.keys(),
+                    topN.partition(), shown);
+        }
+        case Rollup rollup -> throw notSupported(function + " by a measure of SUMMARIZE with ROLLUP");
+        case Sample sample -> new Sample(withAdded(sample.source(), measures, function), sample.count(), sample.keys());
+        case AddColumns addColumns -> throw notSupported(function + " by a measure of ADDCOLUMNS computing columns");
+        case ConstantTable constant -> throw notSupported(function + " of a table constructor by a measure");
         // computed for the rows as the inner measures are
         case Generate generate -> new Generate(generate.outer(), generate.inner().withAdded(measures));
         };

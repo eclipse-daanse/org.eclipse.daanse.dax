@@ -127,14 +127,21 @@ class MdxGeneratorTest {
     }
 
     @Test
-    void topNByMeasureBecomesTopCount() throws Exception {
+    void topNByMeasureKeepsTheTiedAndTheBlankGroups() throws Exception {
         QueryPlan plan = new Binder(TestModel.model(), Map.of()).bind(Parsers.DAX
                 .newParser("EVALUATE TOPN(10, VALUES('Markets'[Country]), [Sales])").parseDaxStatement());
-        MdxQuery query = MdxGenerator.summarize("[SteelWheelsSales]", (Summarize) plan.evaluates().get(0).table());
-        assertThat(query.text()).isEqualTo("SELECT {} ON COLUMNS, "
-                + "TopCount(NonEmpty([Markets].[Country].Members, {[Measures].[Sales]}), 10, [Measures].[Sales]) ON ROWS "
-                + "FROM [SteelWheelsSales]");
+        MdxQuery query = MdxGenerator.summarize("[C]", (Summarize) plan.evaluates().get(0).table());
+        // all where fewer than 10 are not BLANK, else those as high as the tenth
+        assertThat(query.text()).isEqualTo("SELECT {} ON COLUMNS, Union(Head([Markets].[Country].Members, "
+                + "IIf(Count(NonEmpty([Markets].[Country].Members, {[Measures].[Sales]})) < 10, "
+                + "Count([Markets].[Country].Members), 0)), Filter(NonEmpty([Markets].[Country].Members, "
+                + "{[Measures].[Sales]}), [Measures].[Sales] >= Cache(Min(TopCount(NonEmpty([Markets].[Country].Members, "
+                + "{[Measures].[Sales]}), 10, [Measures].[Sales]), [Measures].[Sales])))) ON ROWS FROM [C]");
         assertThat(query.sources()).containsExactly(new MemberName(0, 1));
+        plan = new Binder(TestModel.model(), Map.of()).bind(Parsers.DAX
+                .newParser("EVALUATE TOPN(0, VALUES('Markets'[Country]), [Sales])").parseDaxStatement());
+        assertThat(MdxGenerator.summarize("[C]", (Summarize) plan.evaluates().get(0).table()).text())
+                .isEqualTo("SELECT {} ON COLUMNS, Head([Markets].[Country].Members, 0) ON ROWS FROM [C]");
     }
 
     @Test
@@ -143,9 +150,23 @@ class MdxGeneratorTest {
                 List.of(new NamedMeasure("U", UNIT_SALES)),
                 Optional.of(new Comparison(BooleanOperator.GREATER_THAN, new MeasureValue(SALES), new Constant(1L))),
                 Optional.of(new Summarize.Top(3, SALES_AMOUNT, true))));
-        assertThat(query.text()).isEqualTo("SELECT {[Measures].[Unit Sales]} ON COLUMNS, NON EMPTY BottomCount(NonEmpty("
-                + "Filter([Product].[Category].Members, [Measures].[Sales] > 1), {[Measures].[Sales Amount]}), 3, "
-                + "[Measures].[Sales Amount]) ON ROWS FROM [Sales]");
+        String set = "Filter([Product].[Category].Members, [Measures].[Sales] > 1)";
+        String nonEmpty = "NonEmpty(" + set + ", {[Measures].[Sales Amount]})";
+        String blanks = "(Count(" + set + ") - Count(" + nonEmpty + "))";
+        // the BLANK groups first, then where fewer than 3 those as low as the last of the rest
+        assertThat(query.text()).isEqualTo("SELECT {[Measures].[Unit Sales]} ON COLUMNS, NON EMPTY Union(Filter("
+                + set + ", IsEmpty([Measures].[Sales Amount])), Head(Filter(" + nonEmpty + ", [Measures].[Sales Amount]"
+                + " <= Cache(Max(BottomCount(" + nonEmpty + ", IIf(" + blanks + " < 3, 3 - " + blanks + ", 1), "
+                + "[Measures].[Sales Amount]), [Measures].[Sales Amount]))), IIf(" + blanks + " < 3, Count(" + nonEmpty
+                + "), 0))) ON ROWS FROM [Sales]");
+    }
+
+    /** @return the first 3 members of the set by {@code [Measures].[Sales]}, as DAX {@code TOPN} keeps them */
+    private static String topThreeBySales(String set) {
+        String nonEmpty = "NonEmpty(" + set + ", {[Measures].[Sales]})";
+        return "Union(Head(" + set + ", IIf(Count(" + nonEmpty + ") < 3, Count(" + set + "), 0)), Filter(" + nonEmpty
+                + ", [Measures].[Sales] >= Cache(Min(TopCount(" + nonEmpty + ", 3, [Measures].[Sales]), "
+                + "[Measures].[Sales]))))";
     }
 
     @Test
@@ -205,9 +226,8 @@ class MdxGeneratorTest {
         assertThat(mdx("EVALUATE SUMMARIZECOLUMNS('Date'[Year], TOPN(3, VALUES('Markets'[Country]), [Sales]), "
                 + "KEEPFILTERS(FILTER('Product', 'Product'[Category] = \"Bikes\" && \"Road\" <> 'Product'[Subcategory])), "
                 + "\"S\", [Sales Amount])"))
-                .isEqualTo("WITH MEMBER [Markets].[DAX slicer 1] AS Aggregate(TopCount(NonEmpty("
-                        + "[Markets].[Country].Members, {[Measures].[Sales]}), 3, [Measures].[Sales])), "
-                        + "SOLVE_ORDER = -100 MEMBER [Product].[DAX slicer 2] AS Aggregate(Filter("
+                .isEqualTo("WITH MEMBER [Markets].[DAX slicer 1] AS Aggregate("
+                        + topThreeBySales("[Markets].[Country].Members") + "), SOLVE_ORDER = -100 MEMBER [Product].[DAX slicer 2] AS Aggregate(Filter("
                         + "[Product].[Subcategory].Members, "
                         + "(UCase(Ancestor([Product].CurrentMember, [Product].[Category]).Name) = \"BIKES\") "
                         + "AND (\"ROAD\" <> UCase([Product].CurrentMember.Name)))), SOLVE_ORDER = -100 "
@@ -372,8 +392,8 @@ class MdxGeneratorTest {
                 .parseDaxStatement());
         MdxQuery query = MdxGenerator.generate("[C]", (Generate) plan.evaluates().get(0).table());
         assertThat(query.text()).isEqualTo("SELECT {} ON COLUMNS, Generate([Date].[Year].Members, "
-                + "CrossJoin({[Date].CurrentMember}, TopCount(NonEmpty([Markets].[Country].Members, "
-                + "{[Measures].[Sales]}), 3, [Measures].[Sales]))) ON ROWS FROM [C]");
+                + "CrossJoin({[Date].CurrentMember}, " + topThreeBySales("[Markets].[Country].Members")
+                + ")) ON ROWS FROM [C]");
         assertThat(query.sources()).containsExactly(new MemberName(0, 1), new MemberName(1, 1));
         assertThat(plan.evaluates().get(0).table().columns()).extracting(c -> c.name())
                 .containsExactly("Date[Year]", "Markets[Country]");
