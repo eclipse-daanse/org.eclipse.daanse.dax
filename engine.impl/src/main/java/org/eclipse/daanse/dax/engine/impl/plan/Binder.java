@@ -1958,6 +1958,10 @@ public final class Binder {
      *         {@code 'Table'[Measure]}; empty if it is no such reference
      */
     private Optional<ModelMeasure> measureReference(DaxExpression expression) throws DaxSemanticException {
+        if (formatString(expression).isPresent()) {
+            // the companion that gives a measure's format is a constant
+            return Optional.empty();
+        }
         if (expression instanceof Scalar scalar) {
             return Optional.of(model.measure(scalar.name())
                     .orElseThrow(() -> new DaxSemanticException("the measure [" + scalar.name() + "] does not exist")));
@@ -1970,6 +1974,21 @@ public final class Binder {
                         "'" + name[0] + "'[" + name[1] + "] is no measure; only measures are supported here yet");
             }
             return measure;
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * @return the format of a measure, if the expression names the hidden measure {@code [<Measure>.FormatString]}
+     *         that gives it, as {@code [Name]} or {@code 'Table'[Name]}
+     */
+    private Optional<String> formatString(DaxExpression expression) throws DaxSemanticException {
+        if (expression instanceof Scalar scalar) {
+            return model.formatString(scalar.name());
+        }
+        if (expression instanceof Identifier identifier && identifier.parts().size() == 2
+                && identifier.parts().get(1) instanceof Scalar) {
+            return model.formatString(tableAndName(identifier)[1]);
         }
         return Optional.empty();
     }
@@ -2020,6 +2039,10 @@ public final class Binder {
      *            {@code null} where a constant is expected
      */
     private ScalarPlan scalar(DaxExpression expression, List<DaxColumn> row) throws DaxSemanticException {
+        Optional<String> format = formatString(expression);
+        if (format.isPresent()) {
+            return new Constant(format.get());
+        }
         return switch (expression) {
         case NumericLiteral number -> new Constant(number(number.value()));
         case SignExpression sign -> signed(sign, row);

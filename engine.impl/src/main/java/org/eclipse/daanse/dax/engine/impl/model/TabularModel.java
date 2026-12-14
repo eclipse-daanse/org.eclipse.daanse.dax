@@ -29,6 +29,7 @@ public final class TabularModel {
     private final String cube;
     private final Map<String, ModelTable> tables = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final Map<String, ModelMeasure> measures = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    private final Map<String, String> formatStrings = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 
     /**
      * @param cube     the cube name, as MDX writes it, e.g. {@code [Sales]}
@@ -36,9 +37,18 @@ public final class TabularModel {
      * @param measures the measures; a later one of the same name is dropped
      */
     public TabularModel(String cube, List<ModelTable> tables, List<ModelMeasure> measures) {
+        this(cube, tables, measures, Map.of());
+    }
+
+    /**
+     * @param formatStrings the hidden measures {@code <Measure>.FormatString} by name, each with the format it gives
+     */
+    public TabularModel(String cube, List<ModelTable> tables, List<ModelMeasure> measures,
+            Map<String, String> formatStrings) {
         this.cube = Objects.requireNonNull(cube, "cube");
         tables.forEach(t -> this.tables.putIfAbsent(t.name(), t));
         measures.forEach(m -> this.measures.putIfAbsent(m.name(), m));
+        formatStrings.forEach(this.formatStrings::putIfAbsent);
     }
 
     /** @return the cube name, as MDX writes it */
@@ -52,6 +62,11 @@ public final class TabularModel {
 
     public Optional<ModelMeasure> measure(String name) {
         return Optional.ofNullable(measures.get(name));
+    }
+
+    /** @return the format the hidden measure of that name gives, if it is one */
+    public Optional<String> formatString(String name) {
+        return Optional.ofNullable(formatStrings.get(name));
     }
 
     public Map<String, ModelTable> tables() {

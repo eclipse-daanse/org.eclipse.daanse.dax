@@ -63,6 +63,7 @@ public final class TabularModelBuilder {
         CubeTables cubeTables = CubeTables.of(reader, cube, TableView.DIMENSION_TABLES);
         List<ModelTable> tables = new ArrayList<>();
         List<Member> all = new ArrayList<>();
+        Map<String, String> formatStrings = new HashMap<>();
         for (CubeTable table : cubeTables.tables()) {
             List<ModelColumn> columns = new ArrayList<>();
             if (table.kind() == TableKind.DIMENSION) {
@@ -74,6 +75,7 @@ public final class TabularModelBuilder {
                     table.kind() == TableKind.DIMENSION ? table.key() : List.of()));
             for (TableMeasure measure : table.measures()) {
                 all.add(measure.measure());
+                measure.formatBy().ifPresent(format -> formatStrings.put(format.name(), format.format()));
             }
         }
         Map<String, Member> cubeMeasures = new HashMap<>();
@@ -91,7 +93,7 @@ public final class TabularModelBuilder {
             measures.add(new ModelMeasure(measure.getName(), measure.getUniqueName(), !measure.isCalculated(),
                     measureType(measure), decomposition));
         }
-        return new TabularModel(MdxNames.quote(cube.getName()), tables, measures);
+        return new TabularModel(MdxNames.quote(cube.getName()), tables, measures, formatStrings);
     }
 
     private static ModelColumn column(CatalogReader reader, CubeTable table, TableColumn column) {
