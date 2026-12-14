@@ -83,9 +83,9 @@ final class DaxResultImpl implements DaxResult {
             List<List<Object>> rows = rows(plan.table());
             next++;
             List<List<Object>> sorted = startingAt(sorted(rows, plan.orderBy()), plan.orderBy(), plan.startAt());
-            if (plan.width() < plan.table().columns().size()) {
-                // the columns computed to sort by are left out
-                sorted = sorted.stream().map(row -> row.subList(0, plan.width())).toList();
+            if (plan.width() < plan.table().columns().size() || !plan.hidden().isEmpty()) {
+                // the columns computed to sort by and the row numbers are left out
+                sorted = sorted.stream().map(plan::shown).toList();
             }
             current = new DaxTableImpl(plan.columns(), sorted, control);
             return current;

@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 import org.eclipse.daanse.dax.engine.api.DaxColumn;
 
@@ -28,7 +29,8 @@ import org.eclipse.daanse.dax.engine.api.DaxColumn;
  * @param startAt of {@code START AT}, the values of the first sort keys the first row reaches; empty to start at the
  *                first row
  */
-public record EvaluatePlan(TablePlan table, List<SortKey> orderBy, int width, List<Object> startAt) {
+public record EvaluatePlan(TablePlan table, List<SortKey> orderBy, int width, List<Object> startAt,
+        Set<Integer> hidden) {
 
     public EvaluatePlan {
         Objects.requireNonNull(table, "table");
@@ -41,6 +43,12 @@ public record EvaluatePlan(TablePlan table, List<SortKey> orderBy, int width, Li
         }
         // a value may be BLANK
         startAt = Collections.unmodifiableList(new ArrayList<>(startAt));
+        hidden = Set.copyOf(hidden);
+    }
+
+    /** A plan whose result has the first columns of the table up to the width. */
+    public EvaluatePlan(TablePlan table, List<SortKey> orderBy, int width, List<Object> startAt) {
+        this(table, orderBy, width, startAt, Set.of());
     }
 
     /** A plan starting at its first row. */
@@ -55,7 +63,24 @@ public record EvaluatePlan(TablePlan table, List<SortKey> orderBy, int width, Li
 
     /** @return the columns of the result */
     public List<DaxColumn> columns() {
-        return table.columns().subList(0, width);
+        return shown(table.columns());
+    }
+
+    /**
+     * @return the values of a row of the table the result shows: those up to the width but the hidden ones, the row
+     *         number of a parent-child table, which tells its rows apart and is no column a client sees
+     */
+    public <T> List<T> shown(List<T> row) {
+        if (hidden.isEmpty()) {
+            return row.subList(0, width);
+        }
+        List<T> shown = new ArrayList<>();
+        for (int i = 0; i < width; i++) {
+            if (!hidden.contains(i)) {
+                shown.add(row.get(i));
+            }
+        }
+        return shown;
     }
 
     /**

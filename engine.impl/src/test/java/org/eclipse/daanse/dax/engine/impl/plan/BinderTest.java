@@ -96,12 +96,11 @@ class BinderTest {
     }
 
     @Test
-    void aWholeTableGivesTheColumnsThatNameItsRows() throws Exception {
+    void aWholeTableGivesAllItsColumns() throws Exception {
         TabularModel model = piers();
         TablePlan plan = new Binder(model, Map.of()).bind(Parsers.DAX.newParser("EVALUATE 'Start'").parseDaxStatement()).evaluates().get(0).table();
 
-        assertThat(plan).isEqualTo(new Summarize(List.of(model.table("Start").orElseThrow().column("Pier.Key0")
-                .orElseThrow(), model.table("Start").orElseThrow().column("Pier").orElseThrow()), List.of()));
+        assertThat(plan).isEqualTo(new Summarize(model.table("Start").orElseThrow().columns(), List.of()));
     }
 
     /** The rows of a table of two hierarchies are the pairs its dimension's rows carry, as the cube narrows them. */

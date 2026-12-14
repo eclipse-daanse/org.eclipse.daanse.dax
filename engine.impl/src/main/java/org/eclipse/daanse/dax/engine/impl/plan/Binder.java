@@ -86,6 +86,7 @@ import org.eclipse.daanse.dax.model.api.expression.SignExpression;
 import org.eclipse.daanse.dax.model.api.expression.StringLiteral;
 import org.eclipse.daanse.dax.model.api.expression.TableConstructor;
 import org.eclipse.daanse.dax.model.api.expression.VariableReference;
+import org.eclipse.daanse.olap.api.tabular.ColumnKind;
 
 /**
  * Binds a parsed query to a {@link TabularModel}: resolves its names and
@@ -243,8 +244,9 @@ public final class Binder {
             throw new DaxSemanticException("An Evaluate statement cannot return a table without columns.",
                     TABLE_WITHOUT_COLUMNS);
         }
-        // the columns that name its rows: the attributes' keys, unique names and names
-        return summarize(table.columns().stream().filter(ModelColumn::ofTheMember).toList(), List.of());
+        // every column of the table, as Analysis Services answers it: the values and properties read from the members
+        // that are its rows; the row number of a parent-child table tells them apart and is left out of the result
+        return summarize(table.columns(), List.of());
     }
 
     private TablePlan tableConstructor(TableConstructor constructor) throws DaxSemanticException {
@@ -3036,7 +3038,26 @@ public final class Binder {
         if (!onRows.isEmpty()) {
             sorted = new AddColumns(sorted, width + onCube.size(), onRows);
         }
-        return new EvaluatePlan(sorted, keys, width, startAt);
+        return new EvaluatePlan(sorted, keys, width, startAt, rowNumbers(table.columns(), width));
+    }
+
+    /** @return the indexes of the columns up to the width that are row numbers, which no result shows */
+    private Set<Integer> rowNumbers(List<DaxColumn> columns, int width) {
+        Set<String> rowNumbers = new HashSet<>();
+        for (ModelTable table : model.tables().values()) {
+            for (ModelColumn column : table.columns()) {
+                if (column.kind() == ColumnKind.ROW_NUMBER) {
+                    rowNumbers.add(column.daxName().toLowerCase(Locale.ROOT));
+                }
+            }
+        }
+        Set<Integer> hidden = new HashSet<>();
+        for (int i = 0; i < width; i++) {
+            if (rowNumbers.contains(columns.get(i).name().toLowerCase(Locale.ROOT))) {
+                hidden.add(i);
+            }
+        }
+        return hidden;
     }
 
     private static int indexOf(List<DaxColumn> columns, String name) {
