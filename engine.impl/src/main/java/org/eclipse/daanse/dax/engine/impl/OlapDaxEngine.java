@@ -62,12 +62,16 @@ public final class OlapDaxEngine implements AutoCloseable {
      * @param connection the connection; it must stay open while the statement
      *                   is used
      * @param properties properties of the caller's request by name ignoring
-     *                   case; those other than {@value #CUBE} are ignored
+     *                   case; those other than {@value #CUBE} are ignored; the view of the cube is the
+     *                   setting of the connection's context
      * @return a new statement; the caller closes it
      */
     public DaxQueryStatement createStatement(Connection connection, Map<String, String> properties) {
-        Optional<String> cube = properties.entrySet().stream().filter(e -> e.getKey().equalsIgnoreCase(CUBE))
+        return new DaxQueryStatementImpl(connection, property(properties, CUBE), parsers, timeouts);
+    }
+
+    private static Optional<String> property(Map<String, String> properties, String name) {
+        return properties.entrySet().stream().filter(e -> e.getKey().equalsIgnoreCase(name))
                 .map(Map.Entry::getValue).filter(v -> v != null && !v.isBlank()).findFirst();
-        return new DaxQueryStatementImpl(connection, cube, parsers, timeouts);
     }
 }

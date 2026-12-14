@@ -38,6 +38,7 @@ import org.eclipse.daanse.dax.parser.api.DaxParserProvider;
 import org.eclipse.daanse.olap.api.catalog.CatalogReader;
 import org.eclipse.daanse.olap.api.connection.Connection;
 import org.eclipse.daanse.olap.api.element.Cube;
+import org.eclipse.daanse.olap.api.tabular.TableView;
 
 /**
  * Executes DAX queries on an OLAP connection: parses the query, binds it to
@@ -94,7 +95,7 @@ final class DaxQueryStatementImpl implements DaxQueryStatement {
         query.startTimer(timeouts, timeout);
         try {
             DaxStatement statement = parse(daxText);
-            TabularModel model = TabularModelBuilder.build(connection.getCatalogReader(), cube());
+            TabularModel model = TabularModelBuilder.build(connection.getCatalogReader(), cube(), view());
             QueryPlan plan = new Binder(model, parameters).bind(statement);
             query.check();
             result = new DaxResultImpl(plan.evaluates(), model.cube(), new MdxRunner(connection, query), query);
@@ -125,6 +126,15 @@ final class DaxQueryStatementImpl implements DaxQueryStatement {
             // Analysis Services: 0xC10E0002 "Parser: The syntax for '...' is incorrect."
             throw new DaxSyntaxException(message, SYNTAX_INCORRECT,
                     placed ? new DaxException.Location(e.line(), e.column()) : null, e);
+        }
+    }
+
+    /** @return the view the context of the connection is set to, the dimensions' by default */
+    private TableView view() throws DaxSemanticException {
+        try {
+            return connection.getContext().getConfig().tableView();
+        } catch (IllegalArgumentException e) {
+            throw new DaxSemanticException(e.getMessage());
         }
     }
 

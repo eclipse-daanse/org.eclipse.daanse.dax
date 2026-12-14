@@ -72,6 +72,7 @@ class OlapDaxEngineTest {
     void catalog() {
         when(connection.getCatalogReader()).thenReturn(reader);
         when(connection.createStatement()).thenReturn(olapStatement);
+        OlapMocks.inADefaultContext(connection);
         when(reader.getCubes()).thenReturn(List.of(cube));
         when(cube.getName()).thenReturn("Sales");
         Dimension product = dimension("Product", false);

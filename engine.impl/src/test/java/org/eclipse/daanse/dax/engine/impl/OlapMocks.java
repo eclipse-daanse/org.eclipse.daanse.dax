@@ -19,6 +19,9 @@ import static org.mockito.Mockito.when;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.eclipse.daanse.olap.api.Context;
+import org.eclipse.daanse.olap.api.ContextConfig;
+import org.eclipse.daanse.olap.api.connection.Connection;
 import org.eclipse.daanse.olap.api.element.Dimension;
 import org.eclipse.daanse.olap.api.element.Hierarchy;
 import org.eclipse.daanse.olap.api.element.Level;
@@ -28,11 +31,22 @@ import org.eclipse.daanse.olap.api.result.Cell;
 import org.eclipse.daanse.olap.api.result.CellSet;
 import org.eclipse.daanse.olap.api.result.CellSetAxis;
 import org.eclipse.daanse.olap.api.result.Position;
+import org.eclipse.daanse.olap.api.tabular.TableView;
+import org.mockito.Mockito;
 
 /** Mockito stand-ins for OLAP metadata and results. */
 public final class OlapMocks {
 
     private OlapMocks() {
+    }
+
+    /** Puts the connection in a context set to the default view, the dimensions' tables. */
+    public static void inADefaultContext(Connection connection) {
+        Context<?> context = mock(Context.class);
+        ContextConfig config = mock(ContextConfig.class);
+        when(config.tableView()).thenReturn(TableView.DIMENSION_TABLES);
+        when(context.getConfig()).thenReturn(config);
+        Mockito.doReturn(context).when(connection).getContext();
     }
 
     public static Dimension dimension(String name, boolean measures) {

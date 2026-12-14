@@ -61,19 +61,28 @@ public final class TabularModelBuilder {
      * @return the tabular model of the cube
      */
     public static TabularModel build(CatalogReader reader, Cube cube) {
-        CubeTables cubeTables = CubeTables.of(reader, cube, TableView.DIMENSION_TABLES);
+        return build(reader, cube, TableView.DIMENSION_TABLES);
+    }
+
+    /**
+     * @param view how the cube is shown as tables
+     * @return the tabular model of the cube in the view
+     */
+    public static TabularModel build(CatalogReader reader, Cube cube, TableView view) {
+        CubeTables cubeTables = CubeTables.of(reader, cube, view);
         List<ModelTable> tables = new ArrayList<>();
         List<Member> all = new ArrayList<>();
         Map<String, String> formatStrings = new HashMap<>();
         for (CubeTable table : cubeTables.tables()) {
             List<ModelColumn> columns = new ArrayList<>();
-            if (table.kind() == TableKind.DIMENSION) {
+            // a dimension's or a class's rows are members; a group's are facts, which no column reads
+            boolean ofMembers = table.kind() == TableKind.DIMENSION || table.kind() == TableKind.MEMBER_CLASS;
+            if (ofMembers) {
                 for (TableColumn column : table.columns()) {
                     columns.add(column(reader, table, column));
                 }
             }
-            tables.add(new ModelTable(table.name(), columns,
-                    table.kind() == TableKind.DIMENSION ? table.key() : List.of()));
+            tables.add(new ModelTable(table.name(), columns, ofMembers ? table.key() : List.of()));
             for (TableMeasure measure : table.measures()) {
                 all.add(measure.measure());
                 measure.formatBy().ifPresent(format -> formatStrings.put(format.name(), format.format()));

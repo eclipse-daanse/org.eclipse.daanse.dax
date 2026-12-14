@@ -24,6 +24,7 @@ import java.sql.SQLTimeoutException;
 import java.util.List;
 import java.util.Map;
 
+import org.eclipse.daanse.dax.engine.impl.OlapMocks;
 import org.eclipse.daanse.dax.engine.impl.Parsers;
 import org.eclipse.daanse.dax.engine.api.DaxCancelledException;
 import org.eclipse.daanse.dax.engine.api.DaxExecutionException;
@@ -48,6 +49,7 @@ class DaxStatementLanguageTest {
         Connection connection = mock(Connection.class);
         CatalogReader reader = mock(CatalogReader.class);
         when(connection.getCatalogReader()).thenReturn(reader);
+        OlapMocks.inADefaultContext(connection);
         List<Cube> cubes = new java.util.ArrayList<>();
         for (String name : cubeNames) {
             Cube cube = mock(Cube.class);
