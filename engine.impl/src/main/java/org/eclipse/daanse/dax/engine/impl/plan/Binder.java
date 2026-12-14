@@ -115,6 +115,9 @@ public final class Binder {
     /** Analysis Services: An Evaluate statement cannot return a table without columns. */
     static final long TABLE_WITHOUT_COLUMNS = 0xC13A009FL;
 
+    /** The whole expression of the measure being bound, see {@link #measureScalar}. */
+    private DaxExpression measureRoot;
+
 
     private final TabularModel model;
     private final Map<String, Object> parameters = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
@@ -1536,7 +1539,7 @@ public final class Binder {
             return Optional.of(new MeasureValue(measure.get()));
         }
         // no columns: a name is a measure
-        ScalarPlan plan = scalar(expression, List.of());
+        ScalarPlan plan = measureScalar(expression, List.of());
         if (!usesMeasure(plan)) {
             return Optional.empty();
         }
@@ -1544,6 +1547,17 @@ public final class Binder {
             throw notSupported(function + " with a measure in an expression with IN, BLANK or dates");
         }
         return Optional.of(plan);
+    }
+
+    /** @return the expression of a measure of a table, which is the whole expression of its column */
+    private ScalarPlan measureScalar(DaxExpression expression, List<DaxColumn> columns) throws DaxSemanticException {
+        DaxExpression outer = measureRoot;
+        measureRoot = expression;
+        try {
+            return scalar(expression, columns);
+        } finally {
+            measureRoot = outer;
+        }
     }
 
     private TablePlan distinct(List<DaxExpression> arguments) throws DaxSemanticException {
@@ -1707,7 +1721,7 @@ public final class Binder {
                     || !names.add(name)) {
                 throw new DaxSemanticException("ADDCOLUMNS: the column [" + name + "] exists already");
             }
-            ScalarPlan expression = scalar(arguments.get(i + 1), columns);
+            ScalarPlan expression = measureScalar(arguments.get(i + 1), columns);
             if (usesMeasure(expression)) {
                 if (!onCube(expression)) {
                     throw notSupported("ADDCOLUMNS with a measure in an expression with columns, IN, BLANK or dates");
@@ -2158,9 +2172,9 @@ public final class Binder {
             throw new DaxSemanticException("The function " + function + " takes an argument that evaluates to numbers"
                     + " or dates and cannot work with values of type String.", 3241803832L);
         }
-        if (aggregation == Aggregation.DISTINCTCOUNT && !column.ofTheMember()) {
-            // MDX counts distinct members, not distinct values that no member stands for
-            throw notSupported("DISTINCTCOUNT of a value or property column");
+        if (aggregation == Aggregation.DISTINCTCOUNT && !column.ofTheMember() && call != measureRoot) {
+            // the values are counted when the cell is read, so only a measure's whole expression counts them
+            throw notSupported("DISTINCTCOUNT of a value or property column within an expression");
         }
         return new ColumnAggregate(aggregation, column, rowsOf(column.table()));
     }

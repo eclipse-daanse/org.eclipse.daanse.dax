@@ -17,6 +17,7 @@ import java.math.BigInteger;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
@@ -48,8 +49,11 @@ public final class CellSetReader {
             List<Object> row = new ArrayList<>();
             boolean blank = true;
             for (ValueSource source : query.sources()) {
-                ValueSource.CellValue cell = (ValueSource.CellValue) source;
-                Object value = cellValue(cellSet.getCell(List.of(cell.column())), cell.type());
+                Object value = switch (source) {
+                case ValueSource.CellValue cell -> cellValue(cellSet.getCell(List.of(cell.column())), cell.type());
+                case ValueSource.DistinctValues values -> distinctValues(cellSet.getCell(List.of(values.column())));
+                default -> throw new IllegalStateException("no cell: " + source);
+                };
                 blank &= value == null;
                 row.add(value);
             }
@@ -70,6 +74,7 @@ public final class CellSetReader {
                             property.type());
                 case ValueSource.GroupValue group -> group.values().get(members.get(group.member()).getName());
                 case ValueSource.CellValue cell -> cellValue(cellSet.getCell(List.of(cell.column(), r)), cell.type());
+                case ValueSource.DistinctValues values -> distinctValues(cellSet.getCell(List.of(values.column(), r)));
                 });
             }
             rows.add(row);
@@ -116,6 +121,15 @@ public final class CellSetReader {
             ancestor = ancestor.getParentMember();
         }
         return ancestor == null || ancestor.getLevel().getDepth() != depth ? null : ancestor;
+    }
+
+    /** @return the count of the distinct values the cell joins, BLANK one of them; BLANK for an empty cell */
+    private static Object distinctValues(Cell cell) throws DaxExecutionException {
+        Object joined = cellValue(cell, Optional.empty());
+        if (joined == null) {
+            return null;
+        }
+        return Arrays.stream(joined.toString().split(MdxQuery.VALUES_SEPARATOR, -1)).distinct().count();
     }
 
     private static Object cellValue(Cell cell, Optional<DaxType> type) throws DaxExecutionException {

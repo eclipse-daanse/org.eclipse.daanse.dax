@@ -121,6 +121,14 @@ public sealed interface ScalarPlan {
             this(aggregation, column, column);
         }
 
+        /**
+         * @return whether it counts distinct values that no member stands for, a value or a property of the
+         *         members: MDX counts members, so the cube joins the values of the rows and they are counted when read
+         */
+        public boolean distinctValues() {
+            return aggregation == Aggregation.DISTINCTCOUNT && !column.ofTheMember();
+        }
+
         /** @return the type of the result: a count is whole, an average a double, else the column's number type */
         public DaxType type() {
             return switch (aggregation) {

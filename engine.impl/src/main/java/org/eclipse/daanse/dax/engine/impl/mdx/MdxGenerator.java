@@ -399,9 +399,12 @@ public final class MdxGenerator {
             if (i < summarize.measures().size()) {
                 keeping.add(member);
             }
-            sources.add(measure.expression() instanceof ColumnAggregate aggregate
-                    ? new ValueSource.CellValue(i, Optional.of(aggregate.type()))
-                    : new ValueSource.CellValue(i));
+            if (measure.expression() instanceof ColumnAggregate aggregate) {
+                sources.add(aggregate.distinctValues() ? new ValueSource.DistinctValues(i)
+                        : new ValueSource.CellValue(i, Optional.of(aggregate.type())));
+            } else {
+                sources.add(new ValueSource.CellValue(i));
+            }
         }
         if (!mdx.isEmpty()) {
             mdx.append(" ");
@@ -770,8 +773,11 @@ public final class MdxGenerator {
         // a row whose value is BLANK is not counted; nothing to count is BLANK, as in DAX
         case COUNT, COUNTA -> "Sum(" + members + ", IIf(IsEmpty(" + value + "), NULL, 1))";
         // the values the rows show, of the members the rows reach: BLANK is the value of a member of its own
-        case DISTINCTCOUNT -> "IIf(Count(" + members + ") = 0, NULL, Count(Generate(" + members + ", {" + member
-                + "})))";
+        case DISTINCTCOUNT -> aggregate.distinctValues()
+                // values no member stands for: the cube joins those of the rows, they are counted when read
+                ? "IIf(Count(" + members + ") = 0, NULL, Generate(" + members + ", " + value(member, column) + ", "
+                        + literal(MdxQuery.VALUES_SEPARATOR) + "))"
+                : "IIf(Count(" + members + ") = 0, NULL, Count(Generate(" + members + ", {" + member + "})))";
         case ROWS -> "IIf(Count(" + members + ") = 0, NULL, Count(" + members + "))";
         };
     }

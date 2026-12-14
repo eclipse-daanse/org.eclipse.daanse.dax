@@ -343,11 +343,13 @@ class MdxGeneratorTest {
                         + "[Store].CurrentMember.Properties(\"Size\", TYPED)) SELECT {[Measures].[DAX N]} ON COLUMNS FROM [C]");
     }
 
-    /** MDX counts distinct members: distinct values no member stands for are not counted yet. */
+    /** MDX counts distinct members, not values: the values of the rows are joined, and counted when read. */
     @Test
-    void aDistinctCountOfAPropertyIsNotSupportedYet() {
-        assertThatThrownBy(() -> mdx("EVALUATE ROW(\"N\", DISTINCTCOUNT('Store'[City.Size]))", stores()))
-                .isInstanceOf(DaxSemanticException.class).hasMessageContaining("is not supported yet");
+    void aDistinctCountOfAPropertyJoinsTheValuesOfTheRows() throws Exception {
+        assertThat(mdx("EVALUATE ROW(\"N\", DISTINCTCOUNT('Store'[City.Size]))", stores()))
+                .isEqualTo("WITH MEMBER [Measures].[DAX N] AS IIf(Count(Existing [Store].[City].Members) = 0, NULL, "
+                        + "Generate(Existing [Store].[City].Members, [Store].CurrentMember.Properties(\"Size\"), "
+                        + "\"\u241e\")) SELECT {[Measures].[DAX N]} ON COLUMNS FROM [C]");
     }
 
     /** Stores by city, with a size, and by type in a hierarchy of its own; the rows are the cities. */

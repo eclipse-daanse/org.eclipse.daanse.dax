@@ -37,6 +37,9 @@ public record MdxQuery(String text, List<ValueSource> sources, boolean rows) {
         sources = List.copyOf(sources);
     }
 
+    /** Between the values a cell joins, a character no name or value of a member is expected to hold. */
+    public static final String VALUES_SEPARATOR = "\u241e";
+
     /** Where the value of a table column is found in the result. */
     public sealed interface ValueSource {
 
@@ -75,6 +78,15 @@ public record MdxQuery(String text, List<ValueSource> sources, boolean rows) {
             public GroupValue {
                 values = Collections.unmodifiableMap(new HashMap<>(values));
             }
+        }
+
+        /**
+         * The count of the distinct values a cell joins, {@link MdxQuery#VALUES_SEPARATOR} between them; an empty
+         * cell is BLANK.
+         *
+         * @param column the index of the position of the columns axis
+         */
+        record DistinctValues(int column) implements ValueSource {
         }
 
         /**
