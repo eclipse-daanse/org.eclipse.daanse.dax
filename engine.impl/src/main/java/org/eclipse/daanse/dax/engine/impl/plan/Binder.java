@@ -72,6 +72,7 @@ import org.eclipse.daanse.dax.model.api.expression.Entity;
 import org.eclipse.daanse.dax.model.api.expression.FunctionCall;
 import org.eclipse.daanse.dax.model.api.expression.Identifier;
 import org.eclipse.daanse.dax.model.api.expression.Keyword;
+import org.eclipse.daanse.dax.model.api.expression.Literal;
 import org.eclipse.daanse.dax.model.api.expression.LogicalExpression;
 import org.eclipse.daanse.dax.model.api.expression.LogicalExpression.LogicalOperator;
 import org.eclipse.daanse.dax.model.api.expression.NumericLiteral;
@@ -169,11 +170,24 @@ public final class Binder {
         }
         List<EvaluatePlan> evaluates = new ArrayList<>();
         for (EvaluateStatement evaluate : statement.evaluateStatements()) {
+            if (scalar(evaluate.tableExpression())) {
+                throw new DaxSemanticException(
+                        "The expression specified in the EVALUATE statement is not a valid table expression.",
+                        3241803862L);
+            }
             TablePlan table = groupingProperties(table(evaluate.tableExpression()));
             checkProperties(table);
             evaluates.add(ordered(table, evaluate.orderBy()));
         }
         return new QueryPlan(evaluates);
+    }
+
+    /** @return whether the expression is a value, never a table: a literal, an operation, a measure or a column */
+    private static boolean scalar(DaxExpression expression) {
+        return expression instanceof Literal || expression instanceof ArithmeticExpression
+                || expression instanceof LogicalExpression || expression instanceof NotExpression
+                || expression instanceof StringExpression || expression instanceof SignExpression
+                || expression instanceof Scalar || expression instanceof Identifier;
     }
 
     private void define(DefineClause clause) throws DaxSemanticException {
@@ -254,7 +268,11 @@ public final class Binder {
     }
 
     private TablePlan row(List<DaxExpression> arguments) throws DaxSemanticException {
-        if (arguments.isEmpty() || arguments.size() % 2 != 0) {
+        if (arguments.size() < 2) {
+            throw new DaxSemanticException("Too few arguments were passed to the ROW function. The minimum argument"
+                    + " count for the function is 2.", 3238658067L);
+        }
+        if (arguments.size() % 2 != 0) {
             throw new DaxSemanticException("ROW takes pairs of a name and an expression");
         }
         List<String> names = new ArrayList<>();
@@ -292,7 +310,7 @@ public final class Binder {
             try {
                 values.add(plan.evaluate(List.of()));
             } catch (DaxExecutionException e) {
-                throw new DaxSemanticException(e.getMessage(), e);
+                throw new DaxSemanticException(e.getMessage(), e.code().orElse(0L), e);
             }
             types.add(type(plan, List.of()));
         }
@@ -2977,7 +2995,8 @@ public final class Binder {
         if (DaxFunctions.isFunction(name)) {
             return notSupported(what + " " + name + where);
         }
-        return new DaxSemanticException("Failed to resolve name '" + name + "'. It is not a valid table or a function name.");
+        return new DaxSemanticException(
+                "Failed to resolve name '" + name + "'. It is not a valid table or a function name.", 3241803821L);
     }
 
     private static DaxSemanticException notSupported(String what) {

@@ -27,4 +27,9 @@ public final class DaxExecutionException extends DaxException {
     public DaxExecutionException(String message, Throwable cause) {
         super(message, cause);
     }
+
+    /** @param code the number Analysis Services gives the same failure */
+    public DaxExecutionException(String message, long code) {
+        super(message, code);
+    }
 }

@@ -468,8 +468,9 @@ public sealed interface ScalarPlan {
             return a == null ? -order : order;
         }
         if (!comparable(a, b)) {
-            throw new DaxExecutionException("values of type " + DaxType.of(a) + " cannot be compared with values of type "
-                    + DaxType.of(b));
+            throw new DaxExecutionException("DAX comparison operations do not support comparing values of type "
+                    + DaxType.of(a).daxName() + " with values of type " + DaxType.of(b).daxName()
+                    + ". Consider using the VALUE or FORMAT function to convert one of the values.", 3241803941L);
         }
         return switch (a) {
         case Number x -> compareNumbers(x, (Number) b);

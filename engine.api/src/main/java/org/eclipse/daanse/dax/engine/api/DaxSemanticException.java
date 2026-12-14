@@ -32,4 +32,9 @@ public final class DaxSemanticException extends DaxException {
     public DaxSemanticException(String message, long code) {
         super(message, code);
     }
+
+    /** @param code the number Analysis Services gives the same failure; 0 for none */
+    public DaxSemanticException(String message, long code, Throwable cause) {
+        super(message, code, null, cause);
+    }
 }

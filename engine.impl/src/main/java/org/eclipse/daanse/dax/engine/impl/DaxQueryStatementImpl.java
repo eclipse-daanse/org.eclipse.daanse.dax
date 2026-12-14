@@ -116,6 +116,9 @@ final class DaxQueryStatementImpl implements DaxQueryStatement {
     /** The number Analysis Services gives a query its parser refuses. */
     static final long SYNTAX_INCORRECT = 0xC10E0002L;
 
+    /** The number Analysis Services gives a query that ends before it is complete. */
+    static final long END_OF_INPUT = 0xC10E0001L;
+
     private DaxStatement parse(String daxText) throws DaxSyntaxException {
         try {
             return parsers.newParser(daxText).parseDaxStatement();
@@ -127,10 +130,27 @@ final class DaxQueryStatementImpl implements DaxQueryStatement {
             if (placed && !message.contains(position)) {
                 message = message + " (line " + e.line() + ", column " + e.column() + ")";
             }
-            // Analysis Services: 0xC10E0002 "Parser: The syntax for '...' is incorrect."
-            throw new DaxSyntaxException(message, SYNTAX_INCORRECT,
-                    placed ? new DaxException.Location(e.line(), e.column()) : null, e);
+            // Analysis Services: 0xC10E0002 "Parser: The syntax for '...' is incorrect.", 0xC10E0001 "Parser: The
+            // end of the input was reached."
+            throw new DaxSyntaxException(message, placed && pastTheEnd(daxText, e.line(), e.column()) ? END_OF_INPUT
+                    : SYNTAX_INCORRECT, placed ? new DaxException.Location(e.line(), e.column()) : null, e);
         }
+    }
+
+    /** @return whether the place, 1-based, lies after the last character of the text that is no white space */
+    static boolean pastTheEnd(String text, int line, int column) {
+        String content = text.stripTrailing();
+        int lastLine = 1;
+        int lastColumn = 0;
+        for (int i = 0; i < content.length(); i++) {
+            if (content.charAt(i) == '\n') {
+                lastLine++;
+                lastColumn = 0;
+            } else {
+                lastColumn++;
+            }
+        }
+        return line > lastLine || line == lastLine && column > lastColumn;
     }
 
     /** @return the view the context of the connection is set to, the dimensions' by default */

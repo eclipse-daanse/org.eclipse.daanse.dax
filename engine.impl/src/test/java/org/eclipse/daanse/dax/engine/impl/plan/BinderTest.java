@@ -633,7 +633,7 @@ class BinderTest {
             "EVALUATE FILTER(ROW(\"S\", [Sales Amount]), [Unit Sales] > 1)|FILTER by a measure of ROW is not supported yet", //
             "EVALUATE FILTER('Product', [Sales Amount] IN {1, 2})|FILTER by a condition joining measures with columns other than grouped by and compared with text, with IN of other than text, BLANK or dates other than by && is not supported yet", //
             "EVALUATE FILTER('Product', 'Product'[Category] IN VALUES('Product'[Category]))|IN an expression of kind FunctionCall is not supported yet", //
-            "EVALUATE FILTER({1}, [Value] = \"a\")|values of type INTEGER cannot be compared with values of type STRING", //
+            "EVALUATE FILTER({1}, [Value] = \"a\")|DAX comparison operations do not support comparing values of type Integer with values of type Text. Consider using the VALUE or FORMAT function to convert one of the values.", //
             "EVALUATE FILTER({\"a\"}, [Value])|FILTER cannot convert the value 'a' of type STRING to TRUE/FALSE", //
             "EVALUATE {'Product'[Category]}|an expression of kind Identifier where a constant is expected is not supported yet", //
             "EVALUATE DISTINCT('Product', 'Date')|DISTINCT takes one column or table", //

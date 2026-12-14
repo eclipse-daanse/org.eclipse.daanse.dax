@@ -56,6 +56,20 @@ public enum DaxType {
         return javaType;
     }
 
+    /** @return the name of the type in the messages of DAX, as Analysis Services writes it */
+    public String daxName() {
+        return switch (this) {
+        case INTEGER -> "Integer";
+        case DECIMAL -> "Currency";
+        case DOUBLE -> "Number";
+        case STRING -> "Text";
+        case BOOLEAN -> "True/False";
+        case DATETIME -> "Date";
+        case BINARY -> "Binary";
+        case VARIANT -> "Variant";
+        };
+    }
+
     /**
      * @param value a value, not {@code null}
      * @return the type whose Java type the value has; {@link #VARIANT} is
