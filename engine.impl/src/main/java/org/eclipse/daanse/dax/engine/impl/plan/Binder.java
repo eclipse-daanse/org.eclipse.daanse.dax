@@ -2440,14 +2440,14 @@ public final class Binder {
         // without filters it computes the expression as a measure: in the cube, for the row
         ScalarPlan expression = scalar(call.arguments().get(0), row);
         List<Calculated.Restriction> restrictions = new ArrayList<>();
-        Set<String> cleared = new LinkedHashSet<>();
+        Set<ModelColumn> cleared = new LinkedHashSet<>();
         for (DaxExpression argument : call.arguments().subList(1, call.arguments().size())) {
             boolean kept = withoutKeepFilters(argument) != argument;
             DaxExpression filter = withoutKeepFilters(argument);
             if (filter instanceof FunctionCall function && isAll(function)) {
                 // kept, all values keep the current ones
                 if (!kept) {
-                    allColumns(function).forEach(c -> cleared.add(c.hierarchy()));
+                    cleared.addAll(allColumns(function));
                 }
                 continue;
             }
@@ -2505,20 +2505,28 @@ public final class Binder {
      *         {@code CALCULATE} replace the outer ones on their hierarchies
      */
     private static ScalarPlan calculated(ScalarPlan expression, List<Calculated.Restriction> restrictions,
-            List<String> cleared) throws DaxSemanticException {
+            List<ModelColumn> cleared) throws DaxSemanticException {
         return switch (expression) {
-        case MeasureValue measure when !measure.measure().stored()
-                && restrictions.stream().anyMatch(r -> r.kept() && !cleared.contains(r.hierarchy())) ->
-            throw notSupported("CALCULATE with KEEPFILTERS of a measure other than a stored one");
         case MeasureValue measure -> new Calculated(measure, restrictions, cleared);
         case Calculated inner -> {
-            Set<String> innerHierarchies = new LinkedHashSet<>(inner.cleared());
-            inner.restrictions().stream().filter(r -> !r.kept()).forEach(r -> innerHierarchies.add(r.hierarchy()));
+            // the inner filters replace the outer ones on their columns
+            Set<ModelColumn> replaced = new LinkedHashSet<>(inner.cleared());
+            inner.restrictions().stream().filter(r -> !r.kept())
+                    .forEach(r -> replaced.addAll(Summarize.filterColumns(r.table())));
             List<Calculated.Restriction> all = new ArrayList<>();
-            restrictions.stream().filter(r -> !innerHierarchies.contains(r.hierarchy())).forEach(all::add);
+            for (Calculated.Restriction outer : restrictions) {
+                List<ModelColumn> on = Summarize.filterColumns(outer.table());
+                if (on.stream().noneMatch(replaced::contains)) {
+                    all.add(outer);
+                } else if (!replaced.containsAll(on)) {
+                    throw notSupported("CALCULATE within CALCULATE replacing the filter on some of the columns of an"
+                            + " outer filter table");
+                }
+            }
             all.addAll(inner.restrictions());
-            Set<String> allCleared = new LinkedHashSet<>(cleared);
-            allCleared.removeIf(h -> inner.restrictions().stream().anyMatch(r -> !r.kept() && r.hierarchy().equals(h)));
+            Set<ModelColumn> allCleared = new LinkedHashSet<>(cleared);
+            inner.restrictions().stream().filter(r -> !r.kept())
+                    .forEach(r -> allCleared.removeAll(Summarize.filterColumns(r.table())));
             allCleared.addAll(inner.cleared());
             yield new Calculated(inner.measure(), all, List.copyOf(allCleared));
         }

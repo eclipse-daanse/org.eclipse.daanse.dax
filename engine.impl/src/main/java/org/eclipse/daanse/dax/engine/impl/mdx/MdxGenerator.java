@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -136,7 +137,8 @@ public final class MdxGenerator {
         Set<ModelMeasure> computed = computedMeasures(summarize);
         summarize = inFilters(summarize, deepest, kept, mdx);
         String slicer = slicer(sliced, computed, deepest.isEmpty(), mdx);
-        Measures measures = measures(summarize, mdx, sources, !groups.isEmpty());
+        Measures measures = measures(summarize, mdx, sources, !groups.isEmpty(),
+                new RowContext(summarize.groupBy(), summarize.filters(), groups.keySet()));
         String keeping = measures.keeping();
 
         boolean rows = !deepest.isEmpty();
@@ -313,47 +315,107 @@ public final class MdxGenerator {
     }
 
     /**
+     * The filters of the row a measure is computed for: of the columns grouped by, by their current members, and of
+     * the filter tables.
+     *
+     * @param byGroups the hierarchies grouped by calculated members of groups of values
+     */
+    private record RowContext(List<ModelColumn> grouped, List<TablePlan> filters, Set<String> byGroups) {
+    }
+
+    /**
      * Appends a calculated member of each hierarchy a {@code CALCULATE} filters, aggregating the members its filters
-     * keep, or all of a hierarchy {@code ALL} clears: computed before the measures, as the members of a slicer. A
-     * filter kept by {@code KEEPFILTERS} keeps the members that exist with the current one of the row, which only the
-     * measure sees: it aggregates the measure over them.
+     * keep: computed before the measures, as the members of a slicer. A filter replaces the row's filters on its own
+     * columns only; those on other columns of the hierarchy stay, as do all with {@code KEEPFILTERS}: of the members
+     * of the deepest level, those related to the members of each. Where they stay on the columns grouped by, only
+     * the measure sees the current member: it aggregates a stored measure over them.
      *
      * @return the expression of the measure: the tuple of the measure and those members
+     * @throws IllegalArgumentException where the row's filters cannot be kept so
      */
-    private static String calculated(ScalarPlan.Calculated calculated, StringBuilder mdx) {
-        Map<String, List<ScalarPlan.Calculated.Restriction>> byHierarchy = new LinkedHashMap<>();
-        calculated.cleared().forEach(h -> byHierarchy.put(h, new ArrayList<>()));
-        for (ScalarPlan.Calculated.Restriction restriction : calculated.restrictions()) {
-            byHierarchy.computeIfAbsent(restriction.hierarchy(), h -> new ArrayList<>()).add(restriction);
-        }
+    private static String calculated(ScalarPlan.Calculated calculated, RowContext row, StringBuilder mdx) {
+        Set<String> hierarchies = new LinkedHashSet<>();
+        calculated.cleared().forEach(c -> hierarchies.add(c.hierarchy()));
+        calculated.restrictions().forEach(r -> hierarchies.add(r.hierarchy()));
+        ModelMeasure measure = calculated.measure().measure();
         StringJoiner tuple = new StringJoiner(", ", "(", ")");
-        tuple.add(calculated.measure().measure().uniqueName());
-        List<String> kept = new ArrayList<>();
+        tuple.add(measure.uniqueName());
         List<String> members = new ArrayList<>();
-        for (Map.Entry<String, List<ScalarPlan.Calculated.Restriction>> hierarchy : byHierarchy.entrySet()) {
-            List<ScalarPlan.Calculated.Restriction> restrictions = hierarchy.getValue();
-            String set = restrictions.isEmpty() ? hierarchy.getKey() + ".Levels(0).Members"
-                    : intersection(restrictions.stream().map(ScalarPlan.Calculated.Restriction::table).toList(), mdx);
-            // kept with the current member, unless ALL cleared it
-            if (restrictions.stream().anyMatch(ScalarPlan.Calculated.Restriction::kept)
-                    && !calculated.cleared().contains(hierarchy.getKey())) {
-                kept.add("Exists(" + set + ", {" + hierarchy.getKey() + ".CurrentMember})");
+        List<String> ofTheRow = new ArrayList<>();
+        for (String hierarchy : hierarchies) {
+            List<ScalarPlan.Calculated.Restriction> restrictions = calculated.restrictions().stream()
+                    .filter(r -> r.hierarchy().equals(hierarchy)).toList();
+            // the columns whose filters CALCULATE replaces
+            Set<ModelColumn> replaced = new LinkedHashSet<>();
+            calculated.cleared().stream().filter(c -> c.hierarchy().equals(hierarchy)).forEach(replaced::add);
+            restrictions.stream().filter(r -> !r.kept())
+                    .forEach(r -> replaced.addAll(Summarize.filterColumns(r.table())));
+            // the sets of members kept, each with the depth of its level
+            List<Map.Entry<String, Integer>> sets = new ArrayList<>();
+            for (ScalarPlan.Calculated.Restriction restriction : restrictions) {
+                sets.add(Map.entry(filterSet(restriction.table(), mdx), depth(restriction.table())));
+            }
+            for (TablePlan filter : row.filters()) {
+                List<ModelColumn> on = Summarize.filterColumns(filter);
+                if (on.stream().noneMatch(c -> c.hierarchy().equals(hierarchy)) || replaced.containsAll(on)) {
+                    continue;
+                }
+                if (!measure.stored() || on.stream().anyMatch(replaced::contains)
+                        || on.stream().anyMatch(c -> !c.hierarchy().equals(hierarchy)) || byMeasures(filter)) {
+                    throw new IllegalArgumentException("CALCULATE of " + measure.uniqueName() + " filtering "
+                            + hierarchy + " within a filter table on it that stays is not supported");
+                }
+                sets.add(Map.entry(filterSet(filter, mdx), depth(filter)));
+            }
+            List<ModelColumn> grouped = row.grouped().stream().filter(c -> c.hierarchy().equals(hierarchy)).toList();
+            List<ModelColumn> staying = grouped.stream().filter(c -> !replaced.contains(c)).toList();
+            if (!staying.isEmpty()) {
+                if (row.byGroups().contains(hierarchy)) {
+                    throw new IllegalArgumentException("CALCULATE filtering " + hierarchy
+                            + " grouped by values no member stands for is not supported");
+                }
+                int deepest = grouped.stream().mapToInt(ModelColumn::depth).max().orElseThrow();
+                ModelColumn stays = staying.stream().max(Comparator.comparingInt(ModelColumn::depth))
+                        .orElseThrow();
+                String current = hierarchy + ".CurrentMember";
+                sets.add(Map.entry("{" + (stays.depth() == deepest ? current
+                        : "Ancestor(" + current + ", " + stays.level() + ")") + "}", stays.depth()));
+            }
+            String set = sets.isEmpty() ? hierarchy + ".Levels(0).Members" : intersected(sets);
+            if (!staying.isEmpty()) {
+                ofTheRow.add(set);
                 continue;
             }
-            String member = hierarchy.getKey() + "." + MdxNames.quote("DAX calculate " + nextCalculate(mdx));
+            String member = hierarchy + "." + MdxNames.quote("DAX calculate " + nextCalculate(mdx));
             mdx.append(mdx.isEmpty() ? "WITH " : " ").append("MEMBER ").append(member).append(" AS Aggregate(")
                     .append(set).append("), SOLVE_ORDER = -100");
             tuple.add(member);
             members.add(member);
         }
-        if (kept.isEmpty()) {
+        if (ofTheRow.isEmpty()) {
             return tuple.toString();
         }
-        // the measure aggregated over the kept members and the others of the tuple
-        List<String> sets = new ArrayList<>(kept);
+        if (!measure.stored()) {
+            throw new IllegalArgumentException("CALCULATE of " + measure.uniqueName()
+                    + " keeping the filters of the row on the hierarchy it filters is supported for a stored measure"
+                    + " only");
+        }
+        // the measure aggregated over the members kept with those of the row, and the others of the tuple
+        List<String> sets = new ArrayList<>(ofTheRow);
         members.forEach(m -> sets.add("{" + m + "}"));
         String set = sets.size() == 1 ? sets.getFirst() : "CrossJoin(" + String.join(", ", sets) + ")";
-        return "Aggregate(" + set + ", " + calculated.measure().measure().uniqueName() + ")";
+        return "Aggregate(" + set + ", " + measure.uniqueName() + ")";
+    }
+
+    /** @return of sets of members of one hierarchy, those of the deepest related to members of all others */
+    private static String intersected(List<Map.Entry<String, Integer>> sets) {
+        List<Map.Entry<String, Integer>> deepestFirst = new ArrayList<>(sets);
+        deepestFirst.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+        String set = deepestFirst.getFirst().getKey();
+        for (Map.Entry<String, Integer> other : deepestFirst.subList(1, deepestFirst.size())) {
+            set = "Exists(" + set + ", " + other.getKey() + ")";
+        }
+        return set;
     }
 
     private static int nextCalculate(StringBuilder mdx) {
@@ -436,7 +498,7 @@ public final class MdxGenerator {
      *                   groups, which they are computed after
      */
     private static Measures measures(Summarize summarize, StringBuilder mdx, List<ValueSource> sources,
-            boolean overGroups) {
+            boolean overGroups, RowContext row) {
         StringJoiner measures = new StringJoiner(", ", "{", "}");
         StringJoiner keeping = new StringJoiner(", ", "{", "}");
         List<NamedMeasure> all = summarize.allMeasures();
@@ -449,7 +511,7 @@ public final class MdxGenerator {
                 member = "[Measures]." + MdxNames.quote("DAX " + measure.name());
                 // the members a CALCULATE computes for come first
                 String expression = measure.expression() instanceof ScalarPlan.Calculated calculated
-                        ? calculated(calculated, mdx) : condition(measure.expression());
+                        ? calculated(calculated, row, mdx) : condition(measure.expression());
                 mdx.append(mdx.isEmpty() ? "WITH " : " ").append("MEMBER ").append(member).append(" AS ")
                         .append(expression);
                 if (overGroups) {
@@ -507,7 +569,7 @@ public final class MdxGenerator {
         Set<ModelMeasure> computed = computedMeasures(inner);
         inner = inFilters(inner, deepest(grouped), deeper, mdx);
         String slicer = slicer(sliced, computed, false, mdx);
-        Measures measures = measures(inner, mdx, sources, false);
+        Measures measures = measures(inner, mdx, sources, false, new RowContext(grouped, inner.filters(), Set.of()));
 
         String set = filterSet(generate.outer(), mdx);
         if (!inner.groupBy().isEmpty()) {

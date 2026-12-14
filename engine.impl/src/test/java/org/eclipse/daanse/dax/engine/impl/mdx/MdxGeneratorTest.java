@@ -66,6 +66,20 @@ import org.junit.jupiter.api.Test;
 
 class MdxGeneratorTest {
 
+    /** Only a stored measure is aggregated over the row's member kept with a filter on another level: refused. */
+    @Test
+    void calculateKeepingTheRowsMemberOfACalculatedMeasureIsRefused() {
+        ModelMeasure margin = new ModelMeasure("Margin", "[Measures].[Margin]", false);
+        ScalarPlan.Calculated byCategory = new ScalarPlan.Calculated(new MeasureValue(margin),
+                List.of(new ScalarPlan.Calculated.Restriction(new Summarize(List.of(CATEGORY), List.of()),
+                        CATEGORY.hierarchy(), false)),
+                List.of());
+        Summarize bySubcategory = new Summarize(List.of(SUBCATEGORY), List.of(new NamedMeasure("m", byCategory)));
+
+        assertThatThrownBy(() -> MdxGenerator.summarize("[C]", bySubcategory))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("for a stored measure only");
+    }
+
     @Test
     void measuresByColumnsOfTwoHierarchies() {
         MdxQuery query = MdxGenerator.summarize("[Sales]", new Summarize(List.of(CATEGORY, YEAR),

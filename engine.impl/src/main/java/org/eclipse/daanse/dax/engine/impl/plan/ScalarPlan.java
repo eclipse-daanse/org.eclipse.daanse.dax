@@ -105,12 +105,13 @@ public sealed interface ScalarPlan {
     /**
      * {@code CALCULATE} of a measure with filters: the measure for the members the filters keep, each filter replacing
      * the current member of its hierarchy, or, kept by {@code KEEPFILTERS}, keeping those that exist with it;
-     * {@code ALL} or {@code REMOVEFILTERS} computes it for all members of a hierarchy. Only the cube computes it.
+     * {@code ALL} or {@code REMOVEFILTERS} removes the filters of columns. A filter replaces only those of its own
+     * columns: the row's filters on other columns of the hierarchy stay. Only the cube computes it.
      *
      * @param restrictions the filters
-     * @param cleared      the hierarchies computed for all their members
+     * @param cleared      the columns whose filters are removed
      */
-    record Calculated(MeasureValue measure, List<Restriction> restrictions, List<String> cleared)
+    record Calculated(MeasureValue measure, List<Restriction> restrictions, List<ModelColumn> cleared)
             implements ScalarPlan {
 
         public Calculated {
