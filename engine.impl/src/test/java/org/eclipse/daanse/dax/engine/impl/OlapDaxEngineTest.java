@@ -114,13 +114,13 @@ class OlapDaxEngineTest {
 
         try (DaxQueryStatement statement = engine.createStatement(connection, Map.of());
                 DaxResult result = statement.execute("""
-                        EVALUATE SUMMARIZECOLUMNS('Product'[Product.ProductHierarchy.Category], 'Product'[Product.ProductHierarchy.Subcategory], "Sales", [Sales Amount])
+                        EVALUATE SUMMARIZECOLUMNS('Product'[Category], 'Product'[Subcategory], "Sales", [Sales Amount])
                         ORDER BY [Sales] DESC
                         EVALUATE {1}
                         """)) {
             DaxTable first = result.nextTable();
             assertThat(first.columns()).extracting(DaxColumn::name)
-                    .containsExactly("Product[Product.ProductHierarchy.Category]", "Product[Product.ProductHierarchy.Subcategory]", "[Sales]");
+                    .containsExactly("Product[Category]", "Product[Subcategory]", "[Sales]");
             assertThat(rows(first)).containsExactly(List.of("Bikes", "Mountain", 30L), List.of("Clothes", "Caps", 20.5),
                     List.of("Bikes", "Road", 10.0));
 
@@ -152,13 +152,13 @@ class OlapDaxEngineTest {
 
         try (DaxQueryStatement statement = engine.createStatement(connection, Map.of());
                 DaxResult result = statement.execute("""
-                        EVALUATE FILTER(KEEPFILTERS(VALUES('Product'[Product.ProductHierarchy.Subcategory.Color])),
+                        EVALUATE FILTER(KEEPFILTERS(VALUES('Product'[Subcategory.Color])),
                             NOT(ISBLANK('Measures'[Sales Amount])))
-                        ORDER BY 'Product'[Product.ProductHierarchy.Subcategory.Color]
+                        ORDER BY 'Product'[Subcategory.Color]
                         """)) {
             DaxTable table = result.nextTable();
             assertThat(table.columns()).extracting(DaxColumn::name)
-                    .containsExactly("Product[Product.ProductHierarchy.Subcategory.Color]");
+                    .containsExactly("Product[Subcategory.Color]");
             assertThat(rows(table)).containsExactly(List.of("Blue"), List.of("Red"));
         }
     }
@@ -193,9 +193,9 @@ class OlapDaxEngineTest {
 
         try (DaxQueryStatement statement = engine.createStatement(connection, Map.of());
                 DaxResult result = statement.execute("""
-                        EVALUATE SUMMARIZECOLUMNS('Product'[Product.ProductHierarchy.Subcategory.Color],
+                        EVALUATE SUMMARIZECOLUMNS('Product'[Subcategory.Color],
                             "S", [Sales Amount])
-                        ORDER BY 'Product'[Product.ProductHierarchy.Subcategory.Color]
+                        ORDER BY 'Product'[Subcategory.Color]
                         """)) {
             assertThat(rows(result.nextTable())).containsExactly(List.of("Blue", 20.5), List.of("Red", 40.0));
         }
@@ -228,13 +228,13 @@ class OlapDaxEngineTest {
         try (DaxQueryStatement statement = engine.createStatement(connection, Map.of());
                 DaxResult result = statement.execute("""
                         EVALUATE TOPN(501, CALCULATETABLE(ADDCOLUMNS(
-                                KEEPFILTERS(FILTER(KEEPFILTERS(VALUES('Product'[Product.ProductHierarchy.Category])),
+                                KEEPFILTERS(FILTER(KEEPFILTERS(VALUES('Product'[Category])),
                                     NOT(ISBLANK('Measures'[Margin])))),
                                 "M", 'Measures'[Margin]),
-                            KEEPFILTERS(FILTER(KEEPFILTERS(VALUES('Product'[Product.ProductHierarchy.Subcategory])),
-                                'Product'[Product.ProductHierarchy.Subcategory] = "Road"))),
-                            'Product'[Product.ProductHierarchy.Category], 1)
-                        ORDER BY 'Product'[Product.ProductHierarchy.Category]
+                            KEEPFILTERS(FILTER(KEEPFILTERS(VALUES('Product'[Subcategory])),
+                                'Product'[Subcategory] = "Road"))),
+                            'Product'[Category], 1)
+                        ORDER BY 'Product'[Category]
                         """)) {
             assertThat(rows(result.nextTable())).containsExactly(List.of("Bikes", 0.25));
         }
@@ -266,7 +266,7 @@ class OlapDaxEngineTest {
 
         try (DaxQueryStatement statement = engine.createStatement(connection, Map.of());
                 DaxResult result = statement.execute("""
-                        EVALUATE SUMMARIZECOLUMNS('Product'[Product.ProductHierarchy.Subcategory.Coffee],
+                        EVALUATE SUMMARIZECOLUMNS('Product'[Subcategory.Coffee],
                             "S", [Sales Amount])
                         """)) {
             assertThat(rows(result.nextTable())).containsExactly(List.of(true, 40.0), List.of(false, 20.5));
@@ -298,7 +298,7 @@ class OlapDaxEngineTest {
 
         try (DaxQueryStatement statement = engine.createStatement(connection, Map.of());
                 DaxResult result = statement.execute("""
-                        EVALUATE SUMMARIZECOLUMNS('Product'[Product.ProductHierarchy.Subcategory.Sqft],
+                        EVALUATE SUMMARIZECOLUMNS('Product'[Subcategory.Sqft],
                             "S", [Sales Amount])
                         """)) {
             assertThat(rows(result.nextTable())).containsExactly(List.of(2678L, 40.0), List.of(5624L, 20.5));
@@ -318,7 +318,7 @@ class OlapDaxEngineTest {
         DaxQueryStatement statement = engine.createStatement(connection, Map.of());
         statement.setParameter("least", 30L);
         try (statement; DaxResult result = statement.execute("""
-                        EVALUATE FILTER(SUMMARIZECOLUMNS('Product'[Product.ProductHierarchy.Category], "Sales", [Sales Amount]),
+                        EVALUATE FILTER(SUMMARIZECOLUMNS('Product'[Category], "Sales", [Sales Amount]),
                             [Sales] > @least)
                         """)) {
             assertThat(rows(result.nextTable())).containsExactly(List.of("Bikes", 40.0));
@@ -331,7 +331,7 @@ class OlapDaxEngineTest {
         when(olapStatement.executeQuery("SELECT {} ON COLUMNS, TopCount(NonEmpty([Product].[ProductHierarchy].[Category].Members, "
                 + "{[Measures].[Sales Amount]}), 1, [Measures].[Sales Amount]) ON ROWS FROM [Sales]")).thenReturn(cellSet);
         try (DaxQueryStatement statement = engine.createStatement(connection, Map.of());
-                DaxResult result = statement.execute("EVALUATE TOPN(1, VALUES('Product'[Product.ProductHierarchy.Category]), [Sales Amount])")) {
+                DaxResult result = statement.execute("EVALUATE TOPN(1, VALUES('Product'[Category]), [Sales Amount])")) {
             assertThat(rows(result.nextTable())).containsExactly(List.of("Bikes"));
         }
     }
@@ -345,7 +345,7 @@ class OlapDaxEngineTest {
                 .thenReturn(cellSet);
         try (DaxQueryStatement statement = engine.createStatement(connection, Map.of());
                 DaxResult result = statement.execute(
-                        "EVALUATE SUMMARIZECOLUMNS('Product'[Product.ProductHierarchy.Category], \"Empty\", ISBLANK([Sales Amount]))")) {
+                        "EVALUATE SUMMARIZECOLUMNS('Product'[Category], \"Empty\", ISBLANK([Sales Amount]))")) {
             assertThat(rows(result.nextTable())).containsExactly(List.of("Bikes", true), List.of("Clothes", false));
         }
     }
@@ -359,8 +359,8 @@ class OlapDaxEngineTest {
                 + "UCase([Product].[ProductHierarchy].CurrentMember.Name) = \"BIKES\")) ON ROWS FROM [Sales]")).thenReturn(cellSet);
         try (DaxQueryStatement statement = engine.createStatement(connection, Map.of());
                 DaxResult result = statement.execute("""
-                        EVALUATE SUMMARIZECOLUMNS('Product'[Product.ProductHierarchy.Subcategory],
-                            KEEPFILTERS(FILTER(VALUES('Product'[Product.ProductHierarchy.Category]), 'Product'[Product.ProductHierarchy.Category] = "bikes")),
+                        EVALUATE SUMMARIZECOLUMNS('Product'[Subcategory],
+                            KEEPFILTERS(FILTER(VALUES('Product'[Category]), 'Product'[Category] = "bikes")),
                             "S", [Sales Amount])
                         """)) {
             assertThat(rows(result.nextTable())).containsExactly(List.of("Road", 10.0));
@@ -376,11 +376,11 @@ class OlapDaxEngineTest {
                 .thenReturn(cellSet);
         try (DaxQueryStatement statement = engine.createStatement(connection, Map.of());
                 DaxResult result = statement.execute("""
-                        EVALUATE ADDCOLUMNS(VALUES('Product'[Product.ProductHierarchy.Category]), "S", [Sales Amount],
-                            "Bikes", 'Product'[Product.ProductHierarchy.Category] = "bikes")
+                        EVALUATE ADDCOLUMNS(VALUES('Product'[Category]), "S", [Sales Amount],
+                            "Bikes", 'Product'[Category] = "bikes")
                         """)) {
             DaxTable table = result.nextTable();
-            assertThat(table.columns()).extracting(DaxColumn::name).containsExactly("Product[Product.ProductHierarchy.Category]", "[S]",
+            assertThat(table.columns()).extracting(DaxColumn::name).containsExactly("Product[Category]", "[S]",
                     "[Bikes]");
             assertThat(rows(table)).containsExactly(List.of("Bikes", 40.0, true),
                     java.util.Arrays.asList("Clothes", null, false));

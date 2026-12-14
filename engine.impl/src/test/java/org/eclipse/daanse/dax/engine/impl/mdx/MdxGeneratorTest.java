@@ -276,8 +276,8 @@ class MdxGeneratorTest {
     }
 
     @Test
-    void rowOfCalculateSumOfColumnByDottedLevel() throws Exception {
-        assertThat(mdx("EVALUATE ROW(\"S\", CALCULATE(SUM('Product'[Product.Category])))"))
+    void rowOfCalculateSumOfColumn() throws Exception {
+        assertThat(mdx("EVALUATE ROW(\"S\", CALCULATE(SUM('Product'[Category])))"))
                 .isEqualTo("WITH MEMBER [Measures].[DAX S] AS Sum(Existing [Product].[Category].Members, "
                         + "IIf(IsNumeric([Product].CurrentMember.Name), CDbl([Product].CurrentMember.Name), NULL)) "
                         + "SELECT {[Measures].[DAX S]} ON COLUMNS FROM [C]");

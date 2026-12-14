@@ -51,6 +51,10 @@ public final class OlapMocks {
         return hierarchy;
     }
 
+    /**
+     * A level of the hierarchy its unique name names, an attribute of its own; a member of the first level below the
+     * all level is unique by its key, one deeper only under its parent.
+     */
     public static Level level(String name, String uniqueName, int depth) {
         Level level = mock(Level.class);
         when(level.getName()).thenReturn(name);
@@ -59,6 +63,15 @@ public final class OlapMocks {
         when(level.isAll()).thenReturn(depth == 0);
         when(level.isVisible()).thenReturn(true);
         when(level.getProperties()).thenReturn(new Property[0]);
+        when(level.attribute()).thenReturn(level);
+        when(level.attributeName()).thenReturn(name);
+        when(level.areMembersUnique()).thenReturn(depth <= 1);
+        when(level.keyColumnCount()).thenReturn(1);
+        when(level.getKeyColumnType()).thenReturn(Property.Datatype.TYPE_STRING);
+        String hierarchyName = uniqueName.substring(0, uniqueName.lastIndexOf(".["));
+        String[] parts = hierarchyName.split("\\]\\.\\[");
+        Hierarchy hierarchy = hierarchy(parts[parts.length - 1].replace("[", "").replace("]", ""), hierarchyName);
+        when(level.getHierarchy()).thenReturn(hierarchy);
         return level;
     }
 

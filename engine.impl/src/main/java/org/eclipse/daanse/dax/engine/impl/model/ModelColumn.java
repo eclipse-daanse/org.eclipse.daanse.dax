@@ -16,23 +16,24 @@ import java.util.Objects;
 import java.util.Optional;
 
 import org.eclipse.daanse.dax.engine.api.DaxType;
+import org.eclipse.daanse.olap.api.tabular.ColumnKind;
 
 /**
- * A column of a {@link ModelTable}: a level of a hierarchy of the cube, or a
- * property of its members.
+ * A column of a {@link ModelTable}: the names of the members of an attribute, a part of their key, their unique name,
+ * their value or a member property, read at the level that shows the attribute.
  *
  * @param table     the name of the table the column belongs to
- * @param name      the column name
- * @param hierarchy the unique name of the hierarchy, e.g. {@code [Product]}
- * @param level     the unique name of the level, e.g.
- *                  {@code [Product].[Category]}
+ * @param name      the column name, e.g. {@code City.Key0}
+ * @param hierarchy the unique name of the hierarchy, e.g. {@code [Store].[Store]}
+ * @param level     the unique name of the level, e.g. {@code [Store].[Store].[City]}
  * @param depth     the depth of the level within its hierarchy
  * @param type      the type of the values
- * @param property  the name of the member property whose values the column
- *                  has; empty for the names of the level's members
+ * @param property  the member property the values are read from, e.g. {@code KEY0}, {@code MEMBER_VALUE}; empty for
+ *                  the members' names
+ * @param kind      what the values are
  */
 public record ModelColumn(String table, String name, String hierarchy, String level, int depth, DaxType type,
-        Optional<String> property) {
+        Optional<String> property, ColumnKind kind) {
 
     public ModelColumn {
         Objects.requireNonNull(table, "table");
@@ -41,14 +42,30 @@ public record ModelColumn(String table, String name, String hierarchy, String le
         Objects.requireNonNull(level, "level");
         Objects.requireNonNull(type, "type");
         Objects.requireNonNull(property, "property");
+        Objects.requireNonNull(kind, "kind");
+    }
+
+    /** A column of a member property, or of the names of the level's members where there is none. */
+    public ModelColumn(String table, String name, String hierarchy, String level, int depth, DaxType type,
+            Optional<String> property) {
+        this(table, name, hierarchy, level, depth, type, property,
+                property.isPresent() ? ColumnKind.PROPERTY : ColumnKind.NAME);
     }
 
     /** A column of the names of the level's members. */
     public ModelColumn(String table, String name, String hierarchy, String level, int depth, DaxType type) {
-        this(table, name, hierarchy, level, depth, type, Optional.empty());
+        this(table, name, hierarchy, level, depth, type, Optional.empty(), ColumnKind.NAME);
     }
 
-    /** @return the column name as DAX writes it, e.g. {@code Product[Category]} */
+    /**
+     * Whether a value of the column stands for one member: its name, a part of its key or its unique name; grouping
+     * by it groups by the members. A value or a property may be shared by several members.
+     */
+    public boolean ofTheMember() {
+        return kind == ColumnKind.NAME || kind == ColumnKind.KEY || kind == ColumnKind.UNIQUE_NAME;
+    }
+
+    /** @return the column name as DAX writes it, e.g. {@code Store[City]} */
     public String daxName() {
         return table + "[" + name + "]";
     }

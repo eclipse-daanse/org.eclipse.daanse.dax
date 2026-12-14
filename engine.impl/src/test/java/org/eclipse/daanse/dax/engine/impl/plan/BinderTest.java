@@ -129,11 +129,11 @@ class BinderTest {
     }
 
     @Test
-    void columnReferredToByLevelUniqueNameInRowsAndOrderBy() throws Exception {
+    void columnReferredToInRowsAndOrderBy() throws Exception {
         QueryPlan plan = bind("""
-                EVALUATE TOPN(501, FILTER(KEEPFILTERS(VALUES('Product'[Product.Category])),
-                    NOT(ISBLANK('Product'[Product.Category]))), 'Product'[Product.Category], 1)
-                ORDER BY 'Product'[Product.Category]""");
+                EVALUATE TOPN(501, FILTER(KEEPFILTERS(VALUES('Product'[Category])),
+                    NOT(ISBLANK('Product'[Category]))), 'Product'[Category], 1)
+                ORDER BY 'Product'[Category]""");
         TopN topN = (TopN) plan.evaluates().get(0).table();
         assertThat(topN.keys()).containsExactly(new SortKey(0, true));
         assertThat(topN.columns()).extracting(DaxColumn::name).containsExactly("Product[Category]");
@@ -180,11 +180,11 @@ class BinderTest {
     void summarizeOfTableGroupsByItsColumns() throws Exception {
         QueryPlan plan = bind("""
                 EVALUATE TOPN(501, FILTER(KEEPFILTERS(SUMMARIZE(VALUES('Product'),
-                        'Product'[Product.Subcategory], 'Product'[Product.Category])),
-                    OR(NOT(ISBLANK('Product'[Product.Subcategory])),
-                        NOT(ISBLANK('Product'[Product.Category])))),
-                    'Product'[Product.Subcategory], 1, 'Product'[Product.Category], 1)
-                ORDER BY 'Product'[Product.Subcategory], 'Product'[Product.Category]""");
+                        'Product'[Subcategory], 'Product'[Category])),
+                    OR(NOT(ISBLANK('Product'[Subcategory])),
+                        NOT(ISBLANK('Product'[Category])))),
+                    'Product'[Subcategory], 1, 'Product'[Category], 1)
+                ORDER BY 'Product'[Subcategory], 'Product'[Category]""");
         assertThat(plan.evaluates().get(0).table()).isEqualTo(new TopN(new Filter(
                 new Summarize(List.of(SUBCATEGORY, CATEGORY), List.of()),
                 new Logical(LogicalOperator.OR, new Not(new ScalarPlan.IsBlank(new ColumnValue(0))),

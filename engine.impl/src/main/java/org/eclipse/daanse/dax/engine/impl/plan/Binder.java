@@ -34,6 +34,7 @@ import org.eclipse.daanse.dax.engine.api.DaxExecutionException;
 import org.eclipse.daanse.dax.engine.api.DaxSemanticException;
 import org.eclipse.daanse.dax.engine.api.DaxType;
 import org.eclipse.daanse.dax.engine.impl.model.ModelColumn;
+import org.eclipse.daanse.olap.api.tabular.ColumnKind;
 import org.eclipse.daanse.dax.engine.impl.model.ModelMeasure;
 import org.eclipse.daanse.dax.engine.impl.model.ModelTable;
 import org.eclipse.daanse.dax.engine.impl.model.TabularModel;
@@ -2145,7 +2146,7 @@ public final class Binder {
         }
         ModelTable table = model.table(name)
                 .orElseThrow(() -> new DaxSemanticException("the table '" + name + "' does not exist"));
-        ModelColumn deepest = table.columns().stream().filter(c -> c.property().isEmpty())
+        ModelColumn deepest = table.columns().stream().filter(c -> c.kind() == ColumnKind.NAME)
                 .reduce((a, b) -> b.depth() > a.depth() ? b : a)
                 .orElseThrow(() -> new DaxSemanticException("the table '" + name + "' has no levels to count"));
         return new ColumnAggregate(Aggregation.COUNTA, deepest);

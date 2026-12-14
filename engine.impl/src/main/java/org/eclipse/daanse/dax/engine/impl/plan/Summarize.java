@@ -192,11 +192,11 @@ public record Summarize(List<ModelColumn> groupBy, List<NamedMeasure> measures, 
     }
 
     /**
-     * @return whether the column is a property grouped by without its level or
-     *         a deeper one of its hierarchy among the columns
+     * @return whether the column holds values several members may share (a value or a property), grouped by without
+     *         a column of the members of its level or a deeper one of its hierarchy among the columns
      */
     public static boolean withoutItsLevel(ModelColumn column, List<ModelColumn> columns) {
-        return column.property().isPresent() && columns.stream().noneMatch(c -> c.property().isEmpty()
+        return !column.ofTheMember() && columns.stream().noneMatch(c -> c.ofTheMember()
                 && c.hierarchy().equals(column.hierarchy()) && c.depth() >= column.depth());
     }
 

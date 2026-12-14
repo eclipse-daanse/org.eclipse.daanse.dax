@@ -19,30 +19,32 @@ import java.util.Map;
 import java.util.Optional;
 
 import org.eclipse.daanse.dax.engine.api.DaxType;
-import org.eclipse.daanse.olap.api.DataTypeJdbc;
 import org.eclipse.daanse.dax.engine.impl.mdx.MdxNames;
+import org.eclipse.daanse.olap.api.DataTypeJdbc;
 import org.eclipse.daanse.olap.api.catalog.CatalogReader;
 import org.eclipse.daanse.olap.api.element.Cube;
-import org.eclipse.daanse.olap.api.element.Dimension;
-import org.eclipse.daanse.olap.api.element.Hierarchy;
 import org.eclipse.daanse.olap.api.element.Level;
 import org.eclipse.daanse.olap.api.element.Member;
 import org.eclipse.daanse.olap.api.element.Property;
 import org.eclipse.daanse.olap.api.element.StoredMeasure;
 import org.eclipse.daanse.olap.api.result.Property.StandardCellProperty;
+import org.eclipse.daanse.olap.api.tabular.CubeTable;
+import org.eclipse.daanse.olap.api.tabular.CubeTables;
+import org.eclipse.daanse.olap.api.tabular.TableColumn;
+import org.eclipse.daanse.olap.api.tabular.TableKind;
+import org.eclipse.daanse.olap.api.tabular.TableMeasure;
+import org.eclipse.daanse.olap.api.tabular.TableView;
 
 /**
- * Builds the {@link TabularModel} of a cube, as a role sees it.
+ * Builds the {@link TabularModel} of a cube, as a role sees it, from the tables the cube shows in the view of its
+ * dimensions ({@link CubeTables}), so that DAX names what the CSDL document names.
  * <p>
- * Every visible dimension but the measures becomes a table, every visible
- * level but the all level a column. A column is named by its dimension,
- * hierarchy and level, e.g. {@code Product.ProductHierarchy.Category}, as
- * queries refer to it. Every property of the members of a level, but the
- * internal ones, is a column too, after it, named by the level and the
- * property, e.g. {@code Customers.Customers.Name.Gender}, as CSDL refers to it.
- * The values of a level's column are member names, of type
- * {@link DaxType#STRING}; those of a property's column are of the
- * property's type, as MDX gives them.
+ * A dimension's table has a column per attribute, {@code 'Store'[City]}, of the names of its members, hidden ones of
+ * their key, {@code [City.Key0]}, and unique name, {@code [City.UniqueName]}, one of their value,
+ * {@code [City.Value]}, and one per member property, {@code [City.Inhabitants]}. A measure group's table holds
+ * measures and no column a query reads. The names of a column are read from its members as MDX gives them, the
+ * others from the members' properties KEY0..n, MEMBER_UNIQUE_NAME, MEMBER_VALUE and the property itself; a name
+ * column typed by its key (the key is the name) reads the key.
  * </p>
  */
 public final class TabularModelBuilder {
@@ -57,57 +59,53 @@ public final class TabularModelBuilder {
      * @return the tabular model of the cube
      */
     public static TabularModel build(CatalogReader reader, Cube cube) {
+        CubeTables cubeTables = CubeTables.of(reader, cube, TableView.DIMENSION_TABLES);
         List<ModelTable> tables = new ArrayList<>();
-        for (Dimension dimension : reader.getCubeDimensions(cube)) {
-            if (dimension.isMeasures() || !dimension.isVisible()) {
-                continue;
+        List<Member> all = new ArrayList<>();
+        for (CubeTable table : cubeTables.tables()) {
+            List<ModelColumn> columns = new ArrayList<>();
+            if (table.kind() == TableKind.DIMENSION) {
+                for (TableColumn column : table.columns()) {
+                    columns.add(column(table, column));
+                }
             }
-            tables.add(table(reader, dimension));
+            tables.add(new ModelTable(table.name(), columns));
+            for (TableMeasure measure : table.measures()) {
+                all.add(measure.measure());
+            }
         }
         Map<String, Member> cubeMeasures = new HashMap<>();
         for (Member measure : cube.getMeasures()) {
             cubeMeasures.put(measure.getUniqueName(), measure);
         }
+        for (Member measure : all) {
+            cubeMeasures.putIfAbsent(measure.getUniqueName(), measure);
+        }
         List<ModelMeasure> measures = new ArrayList<>();
-        for (Member measure : cube.getMeasures()) {
-            if (measure.isVisible()) {
-                Optional<MeasureDecomposition> decomposition = measure.isCalculated()
-                        ? MeasureDecomposition.of(measure, cubeMeasures)
-                        : Optional.empty();
-                measures.add(new ModelMeasure(measure.getName(), measure.getUniqueName(), !measure.isCalculated(),
-                        measureType(measure), decomposition));
-            }
+        for (Member measure : all) {
+            Optional<MeasureDecomposition> decomposition = measure.isCalculated()
+                    ? MeasureDecomposition.of(measure, cubeMeasures)
+                    : Optional.empty();
+            measures.add(new ModelMeasure(measure.getName(), measure.getUniqueName(), !measure.isCalculated(),
+                    measureType(measure), decomposition));
         }
         return new TabularModel(MdxNames.quote(cube.getName()), tables, measures);
     }
 
-    private static ModelTable table(CatalogReader reader, Dimension dimension) {
-        String table = dimension.getName();
-        List<ModelColumn> columns = new ArrayList<>();
-        for (Hierarchy hierarchy : reader.getDimensionHierarchies(dimension)) {
-            if (!hierarchy.isVisible()) {
-                continue;
-            }
-            for (Level level : reader.getHierarchyLevels(hierarchy)) {
-                if (level.isAll() || !level.isVisible()) {
-                    continue;
-                }
-                // named as queries refer to it: Dimension.Hierarchy.Level
-                String name = table + "." + hierarchy.getName() + "." + level.getName();
-                columns.add(new ModelColumn(table, name, hierarchy.getUniqueName(), level.getUniqueName(),
-                        level.getDepth(), DaxType.STRING));
-                for (Property property : level.getProperties()) {
-                    if (property.isInternal() || property.getName().startsWith("$")) {
-                        continue;
-                    }
-                    // named as CSDL refers to it: the level's unique name without brackets, then the property
-                    String propertyName = withoutBrackets(level.getUniqueName()) + "." + property.getName();
-                    columns.add(new ModelColumn(table, propertyName, hierarchy.getUniqueName(), level.getUniqueName(),
-                            level.getDepth(), type(property.getType()), Optional.of(property.getName())));
-                }
-            }
-        }
-        return new ModelTable(table, columns);
+    private static ModelColumn column(CubeTable table, TableColumn column) {
+        Level level = column.level().orElseThrow();
+        DaxType type = type(column.type());
+        Optional<String> property = switch (column.kind()) {
+        // a name typed otherwise than as text is the key: the key is the name
+        case NAME -> type == DaxType.STRING ? Optional.empty() : Optional.of("KEY0");
+        case KEY -> Optional.of("KEY" + column.keyPart());
+        case UNIQUE_NAME -> Optional.of("MEMBER_UNIQUE_NAME");
+        case VALUE -> Optional.of("MEMBER_VALUE");
+        case PROPERTY -> column.property().map(Property::getName);
+        case ROW_NUMBER -> throw new IllegalArgumentException("a row number is no column of a dimension");
+        };
+        return new ModelColumn(table.name(), column.name(), level.getHierarchy().getUniqueName(),
+                level.getUniqueName(), level.getDepth(), type, property, column.kind());
     }
 
     private static DaxType type(Property.Datatype type) {
@@ -167,7 +165,4 @@ public final class TabularModelBuilder {
         };
     }
 
-    private static String withoutBrackets(String uniqueName) {
-        return uniqueName.replace("[", "").replace("]", "");
-    }
 }

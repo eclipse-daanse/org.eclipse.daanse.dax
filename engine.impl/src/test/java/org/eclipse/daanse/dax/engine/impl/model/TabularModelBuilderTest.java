@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import org.assertj.core.groups.Tuple;
 import org.eclipse.daanse.dax.engine.api.DaxType;
 import org.eclipse.daanse.olap.api.catalog.CatalogReader;
 import org.eclipse.daanse.olap.api.element.Cube;
@@ -39,6 +40,7 @@ import org.eclipse.daanse.olap.api.element.Member;
 import org.eclipse.daanse.olap.api.element.Property;
 import org.eclipse.daanse.olap.api.element.StoredMeasure;
 import org.eclipse.daanse.olap.api.DataTypeJdbc;
+import org.eclipse.daanse.olap.api.tabular.ColumnKind;
 import org.eclipse.daanse.olap.api.function.FunctionDefinition;
 import org.eclipse.daanse.olap.api.function.ParenthesesFunction;
 import org.eclipse.daanse.olap.api.query.component.Expression;
@@ -58,26 +60,26 @@ import org.junit.jupiter.api.Test;
 class TabularModelBuilderTest {
 
     @Test
-    void dimensionsBecomeTablesAndLevelsColumns() {
+    void dimensionsBecomeTablesWithAColumnPerAttributeAndGroupsTablesOfMeasures() {
         CatalogReader reader = mock(CatalogReader.class);
         Cube cube = mock(Cube.class);
         when(cube.getName()).thenReturn("Sales");
-
         Dimension measures = dimension("Measures", true);
         Dimension product = dimension("Product", false);
-        Dimension hidden = dimension("Hidden", false);
-        when(hidden.isVisible()).thenReturn(false);
-        when(reader.getCubeDimensions(cube)).thenReturn(List.of(measures, product, hidden));
-
+        when(reader.getCubeDimensions(cube)).thenReturn(List.of(measures, product));
         Hierarchy main = hierarchy("ProductHierarchy", "[Product].[ProductHierarchy]");
         Hierarchy alternative = hierarchy("Alt", "[Product].[Alt]");
         when(reader.getDimensionHierarchies(product)).thenReturn(List.of(main, alternative));
-        List<Level> mainLevels = List.of(level("(All)", "[Product].[ProductHierarchy].[(All)]", 0),
-                level("Category", "[Product].[ProductHierarchy].[Category]", 1), level("Subcategory", "[Product].[ProductHierarchy].[Subcategory]", 2));
-        List<Level> alternativeLevels = List.of(level("Category", "[Product].[Alt].[Category]", 1));
+        Level category = level("Category", "[Product].[ProductHierarchy].[Category]", 1);
+        List<Level> mainLevels = List.of(level("(All)", "[Product].[ProductHierarchy].[(All)]", 0), category,
+                level("Subcategory", "[Product].[ProductHierarchy].[Subcategory]", 2));
+        // the level of the other hierarchy over the same key is the same attribute: one column
+        Level alternativeCategory = level("Category", "[Product].[Alt].[Category]", 1);
+        when(alternativeCategory.attribute()).thenReturn(category);
         when(reader.getHierarchyLevels(main)).thenReturn(mainLevels);
-        when(reader.getHierarchyLevels(alternative)).thenReturn(alternativeLevels);
-
+        when(reader.getHierarchyLevels(alternative)).thenReturn(List.of(alternativeCategory));
+        mainLevels.forEach(level -> when(level.getHierarchy()).thenReturn(main));
+        when(alternativeCategory.getHierarchy()).thenReturn(alternative);
         Member sales = measure("Sales Amount");
         Member secret = measure("Secret");
         when(secret.isVisible()).thenReturn(false);
@@ -86,76 +88,88 @@ class TabularModelBuilderTest {
         TabularModel model = TabularModelBuilder.build(reader, cube);
 
         assertThat(model.cube()).isEqualTo("[Sales]");
-        assertThat(model.tables()).containsOnlyKeys("Product");
+        assertThat(model.tables()).containsOnlyKeys("Product", "Sales", "Measures");
         assertThat(model.table("PRODUCT").orElseThrow().columns()).containsExactly(
-                new ModelColumn("Product", "Product.ProductHierarchy.Category", "[Product].[ProductHierarchy]",
-                        "[Product].[ProductHierarchy].[Category]", 1,
+                new ModelColumn("Product", "Category", "[Product].[Alt]", "[Product].[Alt].[Category]", 1,
                         DaxType.STRING),
-                new ModelColumn("Product", "Product.ProductHierarchy.Subcategory", "[Product].[ProductHierarchy]",
-                        "[Product].[ProductHierarchy].[Subcategory]", 2,
-                        DaxType.STRING),
-                new ModelColumn("Product", "Product.Alt.Category", "[Product].[Alt]", "[Product].[Alt].[Category]", 1,
-                        DaxType.STRING));
-        assertThat(model.measures()).containsOnlyKeys("Sales Amount");
+                new ModelColumn("Product", "Subcategory", "[Product].[ProductHierarchy]",
+                        "[Product].[ProductHierarchy].[Subcategory]", 2, DaxType.STRING),
+                new ModelColumn("Product", "Subcategory.UniqueName", "[Product].[ProductHierarchy]",
+                        "[Product].[ProductHierarchy].[Subcategory]", 2, DaxType.STRING,
+                        Optional.of("MEMBER_UNIQUE_NAME"), ColumnKind.UNIQUE_NAME));
+        assertThat(model.table("Sales").orElseThrow().columns()).as("measures are no columns").isEmpty();
+        // a hidden measure is still asked for by its name
+        assertThat(model.measures()).containsOnlyKeys("Sales Amount", "Secret");
         assertThat(model.measure("sales amount")).contains(new ModelMeasure("Sales Amount", "[Measures].[Sales Amount]", true, DaxType.DECIMAL));
     }
 
     @Test
-    void columnIsFoundByDottedLevelUniqueName() {
+    void theOldNamesOfDimensionHierarchyAndLevelAreGone() {
         ModelColumn category = new ModelColumn("Product", "Category", "[Product].[Product]",
                 "[Product].[Product].[Category]", 1, DaxType.STRING);
         ModelTable table = new ModelTable("Product", List.of(category));
 
-        assertThat(table.column("Product.Product.Category")).contains(category);
-        assertThat(table.column("product.PRODUCT.category")).contains(category);
-        assertThat(table.column("Category")).contains(category);
-        assertThat(table.column("Product.Product.Subcategory")).isEmpty();
+        assertThat(table.column("category")).contains(category);
+        assertThat(table.column("Product.Product.Category")).isEmpty();
     }
 
     @Test
-    void levelPropertiesAreColumnsAfterTheirLevel() {
+    void aKeyApartFromTheNameItsValueAndItsPropertiesAreReadFromTheMembersProperties() {
         CatalogReader reader = mock(CatalogReader.class);
         Cube cube = mock(Cube.class);
-        when(cube.getName()).thenReturn("Sales");
-        Dimension customers = dimension("Customers", false);
-        when(reader.getCubeDimensions(cube)).thenReturn(List.of(customers));
-        Hierarchy hierarchy = hierarchy("Customers", "[Customers].[Customers]");
-        when(reader.getDimensionHierarchies(customers)).thenReturn(List.of(hierarchy));
-        Level city = level("City", "[Customers].[Customers].[City]", 1);
-        Level name = level("Name", "[Customers].[Customers].[Name]", 2);
-        // internal ones are left out; those of the same name of two levels and one named as a level are not
-        Property[] cityProperties = { property("Population", false, Property.Datatype.TYPE_INTEGER),
-                property("Area", false, Property.Datatype.TYPE_NUMERIC), property("$key", false),
-                property("Key", true), property("Code", false) };
-        Property[] nameProperties = { property("Gender", false), property("Code", false), property("City", false) };
-        when(city.getProperties()).thenReturn(cityProperties);
-        when(name.getProperties()).thenReturn(nameProperties);
-        when(reader.getHierarchyLevels(hierarchy)).thenReturn(List.of(city, name));
+        when(cube.getName()).thenReturn("Boats");
+        Dimension start = dimension("Start", false);
+        when(reader.getCubeDimensions(cube)).thenReturn(List.of(start));
+        Hierarchy hierarchy = hierarchy("Start", "[Start].[Start]");
+        when(reader.getDimensionHierarchies(start)).thenReturn(List.of(hierarchy));
+        Level lake = level("Lake", "[Start].[Start].[Lake]", 1);
+        Level pier = level("Pier", "[Start].[Start].[Pier]", 2);
+        when(pier.isUnique()).thenReturn(true);
+        when(pier.namedApartFromKey()).thenReturn(true);
+        when(pier.keyPartTypes()).thenReturn(List.of(Property.Datatype.TYPE_INTEGER));
+        when(pier.hasValueColumn()).thenReturn(true);
+        when(pier.memberValueType()).thenReturn(Property.Datatype.TYPE_INTEGER);
+        Property[] properties = { property("Shore", false), property("Berths", false, Property.Datatype.TYPE_INTEGER),
+                property("$key", false), property("Key", true) };
+        when(pier.getProperties()).thenReturn(properties);
+        when(lake.getKeyColumnType()).thenReturn(Property.Datatype.TYPE_STRING);
+        when(reader.getHierarchyLevels(hierarchy)).thenReturn(List.of(lake, pier));
         when(cube.getMeasures()).thenReturn(List.of());
 
-        TabularModel model = TabularModelBuilder.build(reader, cube);
+        ModelTable table = TabularModelBuilder.build(reader, cube).table("Start").orElseThrow();
 
-        assertThat(model.table("Customers").orElseThrow().columns()).containsExactly(
-                new ModelColumn("Customers", "Customers.Customers.City", "[Customers].[Customers]",
-                        "[Customers].[Customers].[City]", 1, DaxType.STRING),
-                new ModelColumn("Customers", "Customers.Customers.City.Population", "[Customers].[Customers]",
-                        "[Customers].[Customers].[City]", 1, DaxType.INTEGER, Optional.of("Population")),
-                new ModelColumn("Customers", "Customers.Customers.City.Area", "[Customers].[Customers]",
-                        "[Customers].[Customers].[City]", 1, DaxType.DOUBLE, Optional.of("Area")),
-                new ModelColumn("Customers", "Customers.Customers.City.Code", "[Customers].[Customers]",
-                        "[Customers].[Customers].[City]", 1, DaxType.STRING, Optional.of("Code")),
-                new ModelColumn("Customers", "Customers.Customers.Name", "[Customers].[Customers]",
-                        "[Customers].[Customers].[Name]", 2, DaxType.STRING),
-                new ModelColumn("Customers", "Customers.Customers.Name.Gender", "[Customers].[Customers]",
-                        "[Customers].[Customers].[Name]", 2, DaxType.STRING, Optional.of("Gender")),
-                new ModelColumn("Customers", "Customers.Customers.Name.Code", "[Customers].[Customers]",
-                        "[Customers].[Customers].[Name]", 2, DaxType.STRING, Optional.of("Code")),
-                new ModelColumn("Customers", "Customers.Customers.Name.City", "[Customers].[Customers]",
-                        "[Customers].[Customers].[Name]", 2, DaxType.STRING, Optional.of("City")));
-        ModelTable table = model.table("Customers").orElseThrow();
-        assertThat(table.column("customers.customers.name.gender")).map(ModelColumn::property)
-                .contains(Optional.of("Gender"));
-        assertThat(table.column("Customers.Customers.City")).map(ModelColumn::property).contains(Optional.empty());
+        assertThat(table.columns()).extracting(ModelColumn::name, ModelColumn::kind, ModelColumn::property,
+                ModelColumn::type).containsExactly(
+                        Tuple.tuple("Lake", ColumnKind.NAME, Optional.empty(), DaxType.STRING),
+                        Tuple.tuple("Pier.Key0", ColumnKind.KEY, Optional.of("KEY0"), DaxType.INTEGER),
+                        Tuple.tuple("Pier", ColumnKind.NAME, Optional.empty(), DaxType.STRING),
+                        Tuple.tuple("Pier.Value", ColumnKind.VALUE, Optional.of("MEMBER_VALUE"), DaxType.INTEGER),
+                        Tuple.tuple("Pier.Shore", ColumnKind.PROPERTY, Optional.of("Shore"), DaxType.STRING),
+                        Tuple.tuple("Pier.Berths", ColumnKind.PROPERTY, Optional.of("Berths"), DaxType.INTEGER));
+        assertThat(table.column("Pier.Key0").orElseThrow().ofTheMember()).isTrue();
+        assertThat(table.column("Pier.Value").orElseThrow().ofTheMember()).as("members may share a value").isFalse();
+    }
+
+    @Test
+    void aNameThatIsTheKeyIsTypedAndReadAsTheKey() {
+        CatalogReader reader = mock(CatalogReader.class);
+        Cube cube = mock(Cube.class);
+        when(cube.getName()).thenReturn("Boats");
+        Dimension time = dimension("Time", false);
+        when(reader.getCubeDimensions(cube)).thenReturn(List.of(time));
+        Hierarchy hierarchy = hierarchy("Time", "[Time].[Time]");
+        when(reader.getDimensionHierarchies(time)).thenReturn(List.of(hierarchy));
+        Level year = level("Year", "[Time].[Time].[Year]", 1);
+        when(year.getKeyColumnType()).thenReturn(Property.Datatype.TYPE_INTEGER);
+        when(reader.getHierarchyLevels(hierarchy)).thenReturn(List.of(year));
+        when(cube.getMeasures()).thenReturn(List.of());
+
+        ModelColumn column = TabularModelBuilder.build(reader, cube).table("Time").orElseThrow().column("Year")
+                .orElseThrow();
+
+        assertThat(column.type()).isEqualTo(DaxType.INTEGER);
+        assertThat(column.property()).contains("KEY0");
+        assertThat(column.ofTheMember()).isTrue();
     }
 
     @Test
