@@ -127,6 +127,7 @@ public final class Binder {
 
 
     private final TabularModel model;
+    private final Locale locale;
     private final Map<String, Object> parameters = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final Map<String, Object> variables = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     /** The measures the query defines, by name; they take the place of the model's of their names. */
@@ -140,8 +141,14 @@ public final class Binder {
      *                   {@code @}; a value is {@code null} for BLANK
      */
     public Binder(TabularModel model, Map<String, Object> parameters) {
+        this(model, parameters, Locale.US);
+    }
+
+    /** @param locale the language {@code FORMAT} writes in unless told another, the connection's */
+    public Binder(TabularModel model, Map<String, Object> parameters, Locale locale) {
         this.model = model;
         this.parameters.putAll(parameters);
+        this.locale = Objects.requireNonNull(locale, "locale");
     }
 
     /**
@@ -2682,7 +2689,7 @@ public final class Binder {
         case SWITCH -> count >= 3 ? null : "a value, pairs of a value and a result, and a result else";
         case COALESCE -> count >= 2 ? null : "at least two values";
         case DATE -> count == 3 ? null : "a year, a month and a day";
-        case FORMAT -> count == 2 ? null : "a value and a format string";
+        case FORMAT -> count == 2 || count == 3 ? null : "a value, a format string and the name of a locale";
         case ROUND -> count == 2 ? null : "a number and the digits to round it to";
         default -> count == 1 ? null : "one value";
         };
@@ -2693,7 +2700,25 @@ public final class Binder {
         for (DaxExpression argument : call.arguments()) {
             arguments.add(scalar(argument, row));
         }
+        if (operation == Operation.FORMAT) {
+            // in the language the third argument names, else the connection's
+            if (count == 2) {
+                arguments.add(new Constant(locale.toLanguageTag()));
+            } else if (!(arguments.get(2) instanceof Constant name && name.value() instanceof String tag
+                    && known(tag))) {
+                throw new DaxSemanticException("FORMAT: the locale " + call.arguments().get(2)
+                        + " is no name of a known locale, as 'de-DE'");
+            }
+        }
         return call(operation, arguments);
+    }
+
+    /** @return whether the name is of a locale whose language and country the platform knows */
+    private static boolean known(String tag) {
+        Locale named = Locale.forLanguageTag(tag);
+        return !named.getLanguage().isEmpty() && Arrays.stream(Locale.getAvailableLocales())
+                .anyMatch(l -> l.getLanguage().equals(named.getLanguage())
+                        && (named.getCountry().isEmpty() || l.getCountry().equals(named.getCountry())));
     }
 
     /**

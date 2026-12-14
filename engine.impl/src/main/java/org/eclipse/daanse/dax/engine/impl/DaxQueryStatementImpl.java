@@ -15,6 +15,7 @@ package org.eclipse.daanse.dax.engine.impl;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -96,7 +97,9 @@ final class DaxQueryStatementImpl implements DaxQueryStatement {
         try {
             DaxStatement statement = parse(daxText);
             TabularModel model = TabularModelBuilder.build(connection.getCatalogReader(), cube(), view());
-            QueryPlan plan = new Binder(model, parameters).bind(statement);
+            // FORMAT writes in the connection's language, as XMLA's LocaleIdentifier gives it
+            Locale locale = connection.getLocale() != null ? connection.getLocale() : Locale.US;
+            QueryPlan plan = new Binder(model, parameters, locale).bind(statement);
             query.check();
             result = new DaxResultImpl(plan.evaluates(), model.cube(), new MdxRunner(connection, query), query);
             return result;

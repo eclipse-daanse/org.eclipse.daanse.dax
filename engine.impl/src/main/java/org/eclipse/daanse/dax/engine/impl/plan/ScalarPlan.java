@@ -362,7 +362,8 @@ public sealed interface ScalarPlan {
             }
             case DATE -> DaxScalars.date(value(0, row), value(1, row), value(2, row));
             case VALUE -> DaxScalars.value(value(0, row));
-            case FORMAT -> DaxScalars.format(value(0, row), value(1, row), Locale.US);
+            case FORMAT -> DaxScalars.format(value(0, row), value(1, row),
+                    Locale.forLanguageTag((String) value(2, row)));
             case ABS -> DaxScalars.abs(value(0, row));
             case ROUND -> DaxScalars.round(value(0, row), arguments.size() > 1 ? value(1, row) : null);
             case INT -> DaxScalars.integer(value(0, row));

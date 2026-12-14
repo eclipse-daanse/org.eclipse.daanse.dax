@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 import org.eclipse.daanse.olap.metadata.Olap;
 import org.eclipse.daanse.olap.provider.api.spi.MemberSpec;
@@ -61,7 +62,8 @@ class DefinedMeasuresUseTheScalarFunctionsTest {
     }
 
     private List<List<Object>> rows(String query) throws Exception {
-        return dax.ask(ERZGEBIRGE.connection(), query).rows().stream()
+        // FORMAT writes in the connection's language
+        return dax.ask(ERZGEBIRGE.connection(Locale.US), query).rows().stream()
                 .map(DefinedMeasuresUseTheScalarFunctionsTest::numbers).toList();
     }
 
