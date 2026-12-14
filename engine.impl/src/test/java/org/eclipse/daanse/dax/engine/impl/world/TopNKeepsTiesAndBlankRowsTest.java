@@ -108,14 +108,18 @@ class TopNKeepsTiesAndBlankRowsTest {
                 ORDER BY 'Lake'[District], 'Lake'[Lake]
                 """).rows()).containsExactly(List.of(PARCHIM, "Plauer See"), List.of(PARCHIM, "Schweriner See"),
                         List.of(SEENPLATTE, "Kölpinsee"), List.of(SEENPLATTE, "Müritz"));
+        // the lakes of the other district are BLANK in the outer row's filter, tied with its own BLANK ones
         assertThat(dax.ask(LAKES.connection(), """
                 EVALUATE GENERATE(VALUES('Lake'[District]), TOPN(1, VALUES('Lake'[Lake]), [Boats], ASC))
                 ORDER BY 'Lake'[District], 'Lake'[Lake]
-                """).rows()).containsExactly(List.of(PARCHIM, "Goldberger See"), List.of(SEENPLATTE, "Tollensesee"));
+                """).rows()).containsExactly(List.of(PARCHIM, "Fleesensee"), List.of(PARCHIM, "Goldberger See"),
+                        List.of(PARCHIM, "Kölpinsee"), List.of(PARCHIM, "Müritz"), List.of(PARCHIM, "Tollensesee"),
+                        List.of(SEENPLATTE, "Goldberger See"), List.of(SEENPLATTE, "Plauer See"),
+                        List.of(SEENPLATTE, "Schweriner See"), List.of(SEENPLATTE, "Tollensesee"));
         assertThat(dax.ask(LAKES.connection(), """
                 EVALUATE GENERATE(VALUES('Lake'[District]), TOPN(4, VALUES('Lake'[Lake]), [Boats]))
                 ORDER BY 'Lake'[District], 'Lake'[Lake]
-                """).rows()).hasSize(7);
+                """).rows()).hasSize(14);
     }
 
     @Test

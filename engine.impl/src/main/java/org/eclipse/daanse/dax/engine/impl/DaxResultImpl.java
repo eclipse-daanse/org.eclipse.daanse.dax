@@ -114,8 +114,7 @@ final class DaxResultImpl implements DaxResult {
         return switch (table) {
         case ConstantTable constant -> constant.rows();
         case Summarize summarize -> summarize(summarize);
-        case Generate generate -> distinct(runner.run(MdxGenerator.generate(cube, generate)),
-                generate.inner().allMeasures().isEmpty());
+        case Generate generate -> generate(generate);
         case Filter filter -> filter.apply(rows(filter.source()));
         case TopN topN -> topN.apply(rows(topN.source()));
         case Sample sample -> sample.apply(rows(sample.source()));
@@ -165,6 +164,46 @@ final class DaxResultImpl implements DaxResult {
                 && !summarize.added().isEmpty()) {
             // ROW: one row, also where its measures are BLANK
             return List.of(Arrays.asList(new Object[summarize.added().size()]));
+        }
+        return rows;
+    }
+
+    /**
+     * The inner table of {@code GENERATE} is not filtered by the outer row; only its measures see it. Of a hierarchy
+     * of both, the cube computes the inner rows of the outer member, its ancestor or its descendants; the others are
+     * BLANK in the outer row's filter and are added, unless the inner table leaves out the rows of BLANK measures.
+     */
+    private List<List<Object>> generate(Generate generate) throws DaxException {
+        Summarize inner = generate.inner();
+        List<List<Object>> related = distinct(runner.run(MdxGenerator.generate(cube, generate)),
+                inner.allMeasures().isEmpty());
+        Set<String> outerHierarchies = Summarize.filterColumns(generate.outer()).stream().map(ModelColumn::hierarchy)
+                .collect(Collectors.toSet());
+        boolean shared = inner.groupBy().stream().anyMatch(c -> outerHierarchies.contains(c.hierarchy()));
+        if (!shared || !inner.measures().isEmpty() || inner.condition().isPresent() || !inner.byValues().isEmpty()) {
+            return related;
+        }
+        int outerWidth = generate.outer().columns().size();
+        int key = outerWidth + inner.groupBy().size();
+        Map<List<Object>, List<Object>> byKey = new LinkedHashMap<>();
+        for (List<Object> row : related) {
+            byKey.putIfAbsent(row.subList(0, key), row);
+        }
+        List<List<Object>> groups = distinct(runner.run(MdxGenerator.summarize(cube,
+                new Summarize(inner.groupBy(), List.of(), Optional.empty(), Optional.empty(), inner.filters()))), true);
+        int width = generate.columns().size();
+        List<List<Object>> rows = new ArrayList<>();
+        for (List<Object> outer : rows(generate.outer())) {
+            for (List<Object> group : groups) {
+                List<Object> pair = new ArrayList<>(outer);
+                pair.addAll(group);
+                List<Object> row = byKey.get(pair);
+                if (row == null) {
+                    row = new ArrayList<>(pair);
+                    row.addAll(Arrays.asList(new Object[width - key]));
+                }
+                rows.add(row);
+            }
         }
         return rows;
     }
