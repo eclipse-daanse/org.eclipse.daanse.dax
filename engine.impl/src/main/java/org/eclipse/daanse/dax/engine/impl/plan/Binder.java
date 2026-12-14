@@ -205,6 +205,7 @@ public final class Binder {
             case "SUMMARIZE" -> summarizeTable(call.arguments());
             case "DISTINCT" -> distinct(call.arguments());
             case "VALUES" -> values(call.arguments());
+            case "ALL" -> all(call.arguments());
             case "FILTER" -> filter(call.arguments());
             case "TOPN" -> topN(call.arguments());
             case "SAMPLE" -> sample(call.arguments());
@@ -1071,9 +1072,16 @@ public final class Binder {
             within = added.size() == 1 && filters.size() > 1 ? Optional.of(added.getFirst()) : Optional.empty();
             source = call.arguments().get(0);
         }
+        // ALL ignores the filters
+        if (source instanceof FunctionCall call && call.functionName().equalsIgnoreCase("ALL")) {
+            return table(source);
+        }
         TablePlan table = table(source);
         if (filters.isEmpty()) {
             return table;
+        }
+        if (holdsAll(source)) {
+            throw notSupported("CALCULATETABLE with filters of a table computed of ALL");
         }
         return calculated(table, filters, within);
     }
@@ -1750,6 +1758,37 @@ public final class Binder {
         default -> throw new DaxSemanticException("VALUES takes a column or table name, not an expression of kind "
                 + kind(arguments.get(0)));
         };
+    }
+
+    /**
+     * {@code ALL} of a table or of columns of one table: the rows {@code VALUES} gives without filters, which
+     * {@link #calculateTable} does not apply to it.
+     */
+    private TablePlan all(List<DaxExpression> arguments) throws DaxSemanticException {
+        if (arguments.isEmpty()) {
+            throw new DaxSemanticException("ALL takes a table or columns of one table");
+        }
+        if (arguments.size() == 1 && !(arguments.get(0) instanceof Identifier)) {
+            return values(arguments);
+        }
+        List<ModelColumn> columns = new ArrayList<>();
+        for (DaxExpression argument : arguments) {
+            if (!(argument instanceof Identifier identifier)) {
+                throw new DaxSemanticException("ALL takes a table or columns of one table, not an expression of kind "
+                        + kind(argument));
+            }
+            columns.add(column(identifier));
+        }
+        if (columns.stream().map(c -> c.table().toLowerCase(Locale.ROOT)).distinct().count() > 1) {
+            throw new DaxSemanticException("ALL takes columns of one table");
+        }
+        return summarize(columns, List.of());
+    }
+
+    /** @return whether the expression is or holds {@code ALL} as a table */
+    private static boolean holdsAll(DaxExpression expression) {
+        return expression instanceof FunctionCall call && (call.functionName().equalsIgnoreCase("ALL")
+                || call.arguments().stream().anyMatch(Binder::holdsAll));
     }
 
     private TablePlan filter(List<DaxExpression> arguments) throws DaxSemanticException {
