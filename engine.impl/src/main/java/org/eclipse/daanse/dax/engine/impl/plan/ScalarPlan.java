@@ -103,6 +103,44 @@ public sealed interface ScalarPlan {
     }
 
     /**
+     * {@code CALCULATE} of a measure with filters: the measure for the members the filters keep, each filter replacing
+     * the current member of its hierarchy, or, kept by {@code KEEPFILTERS}, keeping those that exist with it;
+     * {@code ALL} or {@code REMOVEFILTERS} computes it for all members of a hierarchy. Only the cube computes it.
+     *
+     * @param restrictions the filters
+     * @param cleared      the hierarchies computed for all their members
+     */
+    record Calculated(MeasureValue measure, List<Restriction> restrictions, List<String> cleared)
+            implements ScalarPlan {
+
+        public Calculated {
+            Objects.requireNonNull(measure, "measure");
+            restrictions = List.copyOf(restrictions);
+            cleared = List.copyOf(cleared);
+        }
+
+        /**
+         * A filter of {@code CALCULATE}.
+         *
+         * @param table     the filter table
+         * @param hierarchy the hierarchy of its columns
+         * @param kept      whether {@code KEEPFILTERS} keeps it with the current member
+         */
+        public record Restriction(TablePlan table, String hierarchy, boolean kept) {
+
+            public Restriction {
+                Objects.requireNonNull(table, "table");
+                Objects.requireNonNull(hierarchy, "hierarchy");
+            }
+        }
+
+        @Override
+        public Object evaluate(List<Object> row) {
+            throw new IllegalStateException("CALCULATE of " + measure.measure().uniqueName() + " is computed by the cube only");
+        }
+    }
+
+    /**
      * An aggregation of a column over the rows of its table, as the cube computes it for the row: the members of the
      * table's key attribute that exist with the filters and the row's members, each with the column's value.
      *
@@ -371,6 +409,8 @@ public sealed interface ScalarPlan {
     static ScalarPlan withMeasures(ScalarPlan plan, UnaryOperator<ModelMeasure> measures) {
         return switch (plan) {
         case MeasureValue measure -> new MeasureValue(measures.apply(measure.measure()));
+        case Calculated calculated -> new Calculated(new MeasureValue(measures.apply(calculated.measure().measure())),
+                calculated.restrictions(), calculated.cleared());
         case Comparison comparison -> new Comparison(comparison.operator(),
                 withMeasures(comparison.left(), measures), withMeasures(comparison.right(), measures));
         case InList in -> new InList(withMeasures(in.value(), measures), in.values());

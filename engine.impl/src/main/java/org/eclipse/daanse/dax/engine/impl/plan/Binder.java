@@ -40,6 +40,7 @@ import org.eclipse.daanse.dax.engine.impl.model.ModelTable;
 import org.eclipse.daanse.dax.engine.impl.model.TabularModel;
 import org.eclipse.daanse.dax.engine.impl.plan.EvaluatePlan.SortKey;
 import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan.Aggregation;
+import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan.Calculated;
 import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan.Call;
 import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan.ColumnAggregate;
 import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan.ColumnValue;
@@ -750,6 +751,7 @@ public final class Binder {
         case IsBlank isBlank -> aggregatesColumns(isBlank.operand());
         case Currency currency -> aggregatesColumns(currency.operand());
         case Call call -> call.arguments().stream().anyMatch(Binder::aggregatesColumns);
+        case Calculated calculated -> false;
         case MeasureValue measure -> false;
         case Constant constant -> false;
         case ColumnValue column -> false;
@@ -1082,6 +1084,22 @@ public final class Binder {
         for (DaxExpression argument : arguments) {
             boolean keep = outermost || withoutKeepFilters(argument) != argument;
             DaxExpression expression = withoutKeepFilters(argument);
+            if (expression instanceof FunctionCall function && isAll(function)) {
+                // no filter: the outer ones on its columns are removed
+                if (!keep) {
+                    List<ModelColumn> columns = allColumns(function);
+                    for (TablePlan filter : outer) {
+                        List<ModelColumn> on = Summarize.filterColumns(filter);
+                        if (columns.containsAll(on)) {
+                            filters.remove(filter);
+                        } else if (on.stream().anyMatch(columns::contains)) {
+                            throw notSupported("CALCULATETABLE removing the filter on some of the columns of an outer"
+                                    + " filter table");
+                        }
+                    }
+                }
+                continue;
+            }
             Optional<TablePlan> bound = isCondition(expression) ? Optional.of(conditionFilter(expression))
                     : filterTable(expression, "CALCULATETABLE");
             if (!keep) {
@@ -1489,6 +1507,7 @@ public final class Binder {
         case Call call -> new Call(call.operation(), call.arguments().stream().map(a -> remapped(a, index)).toList());
         case Constant constant -> constant;
         case MeasureValue measure -> measure;
+        case Calculated calculated -> calculated;
         case ColumnAggregate aggregate -> aggregate;
         };
     }
@@ -1612,6 +1631,7 @@ public final class Binder {
         case IsBlank isBlank -> collectMeasures(isBlank.operand(), measures, accepted);
         case Currency currency -> collectMeasures(currency.operand(), measures, accepted);
         case Call call -> call.arguments().stream().allMatch(a -> collectMeasures(a, measures, accepted));
+        case Calculated calculated -> false;
         case ColumnAggregate aggregate -> false;
         };
     }
@@ -1662,6 +1682,7 @@ public final class Binder {
     private static boolean onRows(ScalarPlan plan) {
         return switch (plan) {
         case Call call -> true;
+        case Calculated calculated -> true;
         case Comparison comparison -> onRows(comparison.left()) || onRows(comparison.right());
         case InList in -> onRows(in.value());
         case Logical logical -> onRows(logical.left()) || onRows(logical.right());
@@ -1969,6 +1990,7 @@ public final class Binder {
         case IsBlank isBlank -> DaxType.BOOLEAN;
         case Currency currency -> DaxType.DECIMAL;
         case Call call -> type(call, columns);
+        case Calculated calculated -> calculated.measure().measure().type();
         case ColumnAggregate aggregate -> aggregate.type();
         };
     }
@@ -2055,6 +2077,7 @@ public final class Binder {
         case IsBlank isBlank -> usesMeasure(isBlank.operand());
         case Currency currency -> usesMeasure(currency.operand());
         case Call call -> call.arguments().stream().anyMatch(Binder::usesMeasure);
+        case Calculated calculated -> true;
         // computed by the cube, as a measure
         case ColumnAggregate aggregate -> true;
         };
@@ -2090,6 +2113,8 @@ public final class Binder {
         case Currency currency -> !(currency.operand() instanceof ColumnValue) && onCube(currency.operand(), columns);
         // MDX treats BLANK otherwise: computed on the rows, see residual
         case Call call -> false;
+        // a measure of its own, see residual
+        case Calculated calculated -> false;
         case ColumnAggregate aggregate -> true;
         };
     }
@@ -2409,11 +2434,110 @@ public final class Binder {
         if (call.arguments().isEmpty()) {
             throw new DaxSemanticException("CALCULATE takes an expression and filters");
         }
-        if (call.arguments().size() > 1) {
-            throw notSupported("CALCULATE with filters");
-        }
         // without filters it computes the expression as a measure: in the cube, for the row
-        return scalar(call.arguments().get(0), row);
+        ScalarPlan expression = scalar(call.arguments().get(0), row);
+        List<Calculated.Restriction> restrictions = new ArrayList<>();
+        Set<String> cleared = new LinkedHashSet<>();
+        for (DaxExpression argument : call.arguments().subList(1, call.arguments().size())) {
+            boolean kept = withoutKeepFilters(argument) != argument;
+            DaxExpression filter = withoutKeepFilters(argument);
+            if (filter instanceof FunctionCall function && isAll(function)) {
+                // kept, all values keep the current ones
+                if (!kept) {
+                    allColumns(function).forEach(c -> cleared.add(c.hierarchy()));
+                }
+                continue;
+            }
+            Optional<TablePlan> table = isCondition(filter) ? Optional.of(conditionFilter(filter))
+                    : filterTable(filter, "CALCULATE");
+            if (table.isEmpty()) {
+                // all values of columns: those of the row
+                continue;
+            }
+            Set<String> hierarchies = new LinkedHashSet<>();
+            Summarize.filterColumns(table.get()).forEach(c -> hierarchies.add(c.hierarchy()));
+            if (hierarchies.size() != 1) {
+                throw notSupported("CALCULATE with a filter on several hierarchies");
+            }
+            restrictions.add(new Calculated.Restriction(table.get(), hierarchies.iterator().next(), kept));
+        }
+        if (restrictions.isEmpty() && cleared.isEmpty()) {
+            return expression;
+        }
+        return calculated(expression, restrictions, List.copyOf(cleared));
+    }
+
+    /** @return whether the filter argument removes filters: {@code ALL} or {@code REMOVEFILTERS} */
+    private static boolean isAll(FunctionCall function) {
+        return List.of("ALL", "REMOVEFILTERS").contains(function.functionName().toUpperCase(Locale.ROOT));
+    }
+
+    /** @return the columns {@code ALL} or {@code REMOVEFILTERS} names, or those of the table it names */
+    private List<ModelColumn> allColumns(FunctionCall function) throws DaxSemanticException {
+        Set<ModelColumn> columns = new LinkedHashSet<>();
+        for (DaxExpression argument : function.arguments()) {
+            if (argument instanceof Identifier identifier) {
+                columns.add(column(identifier));
+                continue;
+            }
+            String name = switch (argument) {
+            case Entity entity -> entity.name();
+            case Keyword keyword -> keyword.name();
+            default -> throw notSupported(function.functionName().toUpperCase(Locale.ROOT)
+                    + " of an expression of kind " + kind(argument));
+            };
+            ModelTable table = model.table(name).orElseThrow(
+                    () -> new DaxSemanticException("the table '" + name + "' does not exist", NO_SUCH_TABLE));
+            columns.addAll(table.columns());
+        }
+        if (columns.isEmpty()) {
+            // REMOVEFILTERS() of all tables
+            throw notSupported(function.functionName().toUpperCase(Locale.ROOT) + " of no table or column");
+        }
+        return List.copyOf(columns);
+    }
+
+    /**
+     * @return the expression with each measure computed with the filters of {@code CALCULATE}; those of an inner
+     *         {@code CALCULATE} replace the outer ones on their hierarchies
+     */
+    private static ScalarPlan calculated(ScalarPlan expression, List<Calculated.Restriction> restrictions,
+            List<String> cleared) throws DaxSemanticException {
+        return switch (expression) {
+        case MeasureValue measure when !measure.measure().stored()
+                && restrictions.stream().anyMatch(r -> r.kept() && !cleared.contains(r.hierarchy())) ->
+            throw notSupported("CALCULATE with KEEPFILTERS of a measure other than a stored one");
+        case MeasureValue measure -> new Calculated(measure, restrictions, cleared);
+        case Calculated inner -> {
+            Set<String> innerHierarchies = new LinkedHashSet<>(inner.cleared());
+            inner.restrictions().stream().filter(r -> !r.kept()).forEach(r -> innerHierarchies.add(r.hierarchy()));
+            List<Calculated.Restriction> all = new ArrayList<>();
+            restrictions.stream().filter(r -> !innerHierarchies.contains(r.hierarchy())).forEach(all::add);
+            all.addAll(inner.restrictions());
+            Set<String> allCleared = new LinkedHashSet<>(cleared);
+            allCleared.removeIf(h -> inner.restrictions().stream().anyMatch(r -> !r.kept() && r.hierarchy().equals(h)));
+            allCleared.addAll(inner.cleared());
+            yield new Calculated(inner.measure(), all, List.copyOf(allCleared));
+        }
+        case Constant constant -> constant;
+        case ColumnValue column -> column;
+        case Call call -> {
+            List<ScalarPlan> arguments = new ArrayList<>();
+            for (ScalarPlan argument : call.arguments()) {
+                arguments.add(calculated(argument, restrictions, cleared));
+            }
+            yield new Call(call.operation(), arguments);
+        }
+        case Comparison comparison -> new Comparison(comparison.operator(),
+                calculated(comparison.left(), restrictions, cleared), calculated(comparison.right(), restrictions, cleared));
+        case InList in -> new InList(calculated(in.value(), restrictions, cleared), in.values());
+        case Logical logical -> new Logical(logical.operator(), calculated(logical.left(), restrictions, cleared),
+                calculated(logical.right(), restrictions, cleared));
+        case Not not -> new Not(calculated(not.operand(), restrictions, cleared));
+        case IsBlank isBlank -> new IsBlank(calculated(isBlank.operand(), restrictions, cleared));
+        case Currency currency -> new Currency(calculated(currency.operand(), restrictions, cleared));
+        case ColumnAggregate aggregate -> throw notSupported("CALCULATE with filters of an aggregation of a column");
+        };
     }
 
     private ScalarPlan columnAggregate(FunctionCall call, List<DaxColumn> row) throws DaxSemanticException {
@@ -2633,7 +2757,7 @@ public final class Binder {
      * @return the plan on the rows, of their columns and the parts after {@code offset}
      */
     private static ScalarPlan residual(ScalarPlan plan, int offset, List<NamedMeasure> parts, String name) {
-        if (usesMeasure(plan) && onCube(plan)) {
+        if (usesMeasure(plan) && onCube(plan) || plan instanceof Calculated) {
             for (int i = 0; i < parts.size(); i++) {
                 if (parts.get(i).expression().equals(plan)) {
                     return new ColumnValue(offset + i);

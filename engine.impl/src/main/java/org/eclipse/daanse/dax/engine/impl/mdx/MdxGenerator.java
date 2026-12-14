@@ -312,6 +312,59 @@ public final class MdxGenerator {
         return set;
     }
 
+    /**
+     * Appends a calculated member of each hierarchy a {@code CALCULATE} filters, aggregating the members its filters
+     * keep, or all of a hierarchy {@code ALL} clears: computed before the measures, as the members of a slicer. A
+     * filter kept by {@code KEEPFILTERS} keeps the members that exist with the current one of the row, which only the
+     * measure sees: it aggregates the measure over them.
+     *
+     * @return the expression of the measure: the tuple of the measure and those members
+     */
+    private static String calculated(ScalarPlan.Calculated calculated, StringBuilder mdx) {
+        Map<String, List<ScalarPlan.Calculated.Restriction>> byHierarchy = new LinkedHashMap<>();
+        calculated.cleared().forEach(h -> byHierarchy.put(h, new ArrayList<>()));
+        for (ScalarPlan.Calculated.Restriction restriction : calculated.restrictions()) {
+            byHierarchy.computeIfAbsent(restriction.hierarchy(), h -> new ArrayList<>()).add(restriction);
+        }
+        StringJoiner tuple = new StringJoiner(", ", "(", ")");
+        tuple.add(calculated.measure().measure().uniqueName());
+        List<String> kept = new ArrayList<>();
+        List<String> members = new ArrayList<>();
+        for (Map.Entry<String, List<ScalarPlan.Calculated.Restriction>> hierarchy : byHierarchy.entrySet()) {
+            List<ScalarPlan.Calculated.Restriction> restrictions = hierarchy.getValue();
+            String set = restrictions.isEmpty() ? hierarchy.getKey() + ".Levels(0).Members"
+                    : intersection(restrictions.stream().map(ScalarPlan.Calculated.Restriction::table).toList(), mdx);
+            // kept with the current member, unless ALL cleared it
+            if (restrictions.stream().anyMatch(ScalarPlan.Calculated.Restriction::kept)
+                    && !calculated.cleared().contains(hierarchy.getKey())) {
+                kept.add("Exists(" + set + ", {" + hierarchy.getKey() + ".CurrentMember})");
+                continue;
+            }
+            String member = hierarchy.getKey() + "." + MdxNames.quote("DAX calculate " + nextCalculate(mdx));
+            mdx.append(mdx.isEmpty() ? "WITH " : " ").append("MEMBER ").append(member).append(" AS Aggregate(")
+                    .append(set).append("), SOLVE_ORDER = -100");
+            tuple.add(member);
+            members.add(member);
+        }
+        if (kept.isEmpty()) {
+            return tuple.toString();
+        }
+        // the measure aggregated over the kept members and the others of the tuple
+        List<String> sets = new ArrayList<>(kept);
+        members.forEach(m -> sets.add("{" + m + "}"));
+        String set = sets.size() == 1 ? sets.getFirst() : "CrossJoin(" + String.join(", ", sets) + ")";
+        return "Aggregate(" + set + ", " + calculated.measure().measure().uniqueName() + ")";
+    }
+
+    private static int nextCalculate(StringBuilder mdx) {
+        Matcher matcher = Pattern.compile("\\[DAX calculate \\d+\\] AS").matcher(mdx);
+        int count = 1;
+        while (matcher.find()) {
+            count++;
+        }
+        return count;
+    }
+
     private static int depth(TablePlan filter) {
         return Summarize.filterColumns(filter).stream().mapToInt(ModelColumn::depth).max().orElse(0);
     }
@@ -394,8 +447,11 @@ public final class MdxGenerator {
                 member = value.measure().uniqueName();
             } else {
                 member = "[Measures]." + MdxNames.quote("DAX " + measure.name());
+                // the members a CALCULATE computes for come first
+                String expression = measure.expression() instanceof ScalarPlan.Calculated calculated
+                        ? calculated(calculated, mdx) : condition(measure.expression());
                 mdx.append(mdx.isEmpty() ? "WITH " : " ").append("MEMBER ").append(member).append(" AS ")
-                        .append(condition(measure.expression()));
+                        .append(expression);
                 if (overGroups) {
                     mdx.append(", SOLVE_ORDER = 1");
                 }
@@ -794,6 +850,8 @@ public final class MdxGenerator {
         // CCur, which the cube does not know: the number rounded to four places
         case Currency currency -> "Round(CDbl(" + condition(currency.operand(), columns, current) + "), "
                 + ScalarPlan.CURRENCY_SCALE + ")";
+        case ScalarPlan.Calculated calculated ->
+            throw new IllegalArgumentException("CALCULATE is a measure of its own, see calculated");
         case ScalarPlan.Call call ->
             throw new IllegalArgumentException(call.operation() + " is computed on the rows, as MDX treats BLANK otherwise");
         };
