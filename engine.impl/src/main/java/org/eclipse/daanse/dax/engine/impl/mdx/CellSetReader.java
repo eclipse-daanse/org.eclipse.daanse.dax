@@ -107,6 +107,10 @@ public final class CellSetReader {
 
     /** @return the member's ancestor at the depth, or itself; null if there is none */
     private static Member ancestor(Member member, int depth) {
+        if (depth < 0) {
+            // the member itself, whatever its level
+            return member;
+        }
         Member ancestor = member;
         while (ancestor != null && ancestor.getLevel().getDepth() > depth) {
             ancestor = ancestor.getParentMember();

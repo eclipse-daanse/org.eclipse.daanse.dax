@@ -28,6 +28,7 @@ import java.util.StringJoiner;
 import org.eclipse.daanse.dax.engine.api.DaxType;
 import org.eclipse.daanse.dax.engine.impl.mdx.MdxQuery.ValueSource;
 import org.eclipse.daanse.dax.engine.impl.model.ModelColumn;
+import org.eclipse.daanse.olap.api.tabular.ColumnKind;
 import org.eclipse.daanse.dax.engine.impl.model.ModelMeasure;
 import org.eclipse.daanse.dax.engine.impl.plan.NamedMeasure;
 import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan;
@@ -736,7 +737,10 @@ public final class MdxGenerator {
             // another hierarchy of the dimension: its member that shares a row with the key member
             return "Exists(" + column.level() + ".Members, {" + row + "}).Item(0)";
         }
-        return column.depth() == rows.depth() ? row : "Ancestor(" + row + ", " + column.level() + ")";
+        if (column.kind() == ColumnKind.ROW_NUMBER || rows.kind() != ColumnKind.ROW_NUMBER && column.depth() == rows.depth()) {
+            return row;
+        }
+        return "Ancestor(" + row + ", " + column.level() + ")";
     }
 
     /** @return the value of the column of a member, a property in its own type */
@@ -771,6 +775,10 @@ public final class MdxGenerator {
 
     /** @return where the value of the column is found, of the member of the hierarchy at the index */
     private static ValueSource source(int member, ModelColumn column) {
+        if (column.kind() == ColumnKind.ROW_NUMBER) {
+            // the row itself, whatever its level
+            return new ValueSource.MemberProperty(member, -1, column.property().orElseThrow(), column.type());
+        }
         return column.property()
                 .<ValueSource>map(p -> new ValueSource.MemberProperty(member, column.depth(), p, column.type()))
                 .orElseGet(() -> new ValueSource.MemberName(member, column.depth()));

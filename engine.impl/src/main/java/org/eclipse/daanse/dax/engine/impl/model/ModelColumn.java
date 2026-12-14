@@ -69,11 +69,16 @@ public record ModelColumn(String table, String name, String hierarchy, String le
      * by it groups by the members. A value or a property may be shared by several members.
      */
     public boolean ofTheMember() {
-        return kind == ColumnKind.NAME || kind == ColumnKind.KEY || kind == ColumnKind.UNIQUE_NAME;
+        return kind == ColumnKind.NAME || kind == ColumnKind.KEY || kind == ColumnKind.UNIQUE_NAME
+                || kind == ColumnKind.ROW_NUMBER;
     }
 
     /** @return the members of the column's level in MDX, the calculated ones among them where there are */
     public String members() {
+        if (kind == ColumnKind.ROW_NUMBER) {
+            // every member of a parent-child hierarchy from its level on is a row
+            return "Descendants(" + level + ".Members, " + level + ", SELF_AND_AFTER)";
+        }
         return level + (calculated ? ".AllMembers" : ".Members");
     }
 

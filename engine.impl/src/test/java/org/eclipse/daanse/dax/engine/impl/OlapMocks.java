@@ -67,6 +67,7 @@ public final class OlapMocks {
         when(level.attributeName()).thenReturn(name);
         when(level.areMembersUnique()).thenReturn(depth <= 1);
         when(level.keyColumnCount()).thenReturn(1);
+        when(level.orderedByKey()).thenReturn(true);
         when(level.getKeyColumnType()).thenReturn(Property.Datatype.TYPE_STRING);
         String hierarchyName = uniqueName.substring(0, uniqueName.lastIndexOf(".["));
         String[] parts = hierarchyName.split("\\]\\.\\[");

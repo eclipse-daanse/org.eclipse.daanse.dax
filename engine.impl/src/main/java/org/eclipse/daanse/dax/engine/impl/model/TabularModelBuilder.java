@@ -28,6 +28,7 @@ import org.eclipse.daanse.olap.api.element.Member;
 import org.eclipse.daanse.olap.api.element.Property;
 import org.eclipse.daanse.olap.api.element.StoredMeasure;
 import org.eclipse.daanse.olap.api.result.Property.StandardCellProperty;
+import org.eclipse.daanse.olap.api.tabular.ColumnKind;
 import org.eclipse.daanse.olap.api.tabular.CubeTable;
 import org.eclipse.daanse.olap.api.tabular.CubeTables;
 import org.eclipse.daanse.olap.api.tabular.TableColumn;
@@ -103,10 +104,16 @@ public final class TabularModelBuilder {
         case UNIQUE_NAME -> Optional.of("MEMBER_UNIQUE_NAME");
         case VALUE -> Optional.of("MEMBER_VALUE");
         case PROPERTY -> column.property().map(Property::getName);
-        case ROW_NUMBER -> throw new IllegalArgumentException("a row number is no column of a dimension");
+        // the rows of a parent-child dimension, the members of every level: told apart by their unique names
+        case ROW_NUMBER -> Optional.of("MEMBER_UNIQUE_NAME");
         };
+        // a row number stands at the deepest level, so that it is the rows of a table grouped by all its columns
+        int depth = column.kind() == ColumnKind.ROW_NUMBER
+                ? reader.getHierarchyLevels(level.getHierarchy()).stream().mapToInt(Level::getDepth).max()
+                        .orElse(level.getDepth())
+                : level.getDepth();
         return new ModelColumn(table.name(), column.name(), level.getHierarchy().getUniqueName(),
-                level.getUniqueName(), level.getDepth(), type, property, column.kind(),
+                level.getUniqueName(), depth, type, property, column.kind(),
                 !reader.getCalculatedMembers(level).isEmpty());
     }
 
