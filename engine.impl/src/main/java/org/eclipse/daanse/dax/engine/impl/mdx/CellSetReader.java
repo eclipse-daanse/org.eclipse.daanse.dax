@@ -85,6 +85,11 @@ public final class CellSetReader {
     /** @return the property value of the type; BLANK if the member has none */
     private static Object propertyValue(Member member, int depth, String property, DaxType type) {
         Member ancestor = ancestor(member, depth);
+        if (ancestor != null && (ancestor.isUnknownMember() || ancestor.isCalculated())
+                && !"MEMBER_UNIQUE_NAME".equals(property)) {
+            // a member that stands for no row of the dimension has no key, value or property: BLANK
+            return null;
+        }
         Object value = normalize(ancestor == null ? null : ancestor.getPropertyValue(property));
         return switch (type) {
         case STRING -> value == null ? null : value.toString();

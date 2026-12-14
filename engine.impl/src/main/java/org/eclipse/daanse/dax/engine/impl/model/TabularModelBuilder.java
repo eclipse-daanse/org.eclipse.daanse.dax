@@ -66,7 +66,7 @@ public final class TabularModelBuilder {
             List<ModelColumn> columns = new ArrayList<>();
             if (table.kind() == TableKind.DIMENSION) {
                 for (TableColumn column : table.columns()) {
-                    columns.add(column(table, column));
+                    columns.add(column(reader, table, column));
                 }
             }
             tables.add(new ModelTable(table.name(), columns,
@@ -93,7 +93,7 @@ public final class TabularModelBuilder {
         return new TabularModel(MdxNames.quote(cube.getName()), tables, measures);
     }
 
-    private static ModelColumn column(CubeTable table, TableColumn column) {
+    private static ModelColumn column(CatalogReader reader, CubeTable table, TableColumn column) {
         Level level = column.level().orElseThrow();
         DaxType type = type(column.type());
         Optional<String> property = switch (column.kind()) {
@@ -106,7 +106,8 @@ public final class TabularModelBuilder {
         case ROW_NUMBER -> throw new IllegalArgumentException("a row number is no column of a dimension");
         };
         return new ModelColumn(table.name(), column.name(), level.getHierarchy().getUniqueName(),
-                level.getUniqueName(), level.getDepth(), type, property, column.kind());
+                level.getUniqueName(), level.getDepth(), type, property, column.kind(),
+                !reader.getCalculatedMembers(level).isEmpty());
     }
 
     private static DaxType type(Property.Datatype type) {

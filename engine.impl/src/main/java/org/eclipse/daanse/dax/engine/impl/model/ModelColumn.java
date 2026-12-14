@@ -31,9 +31,10 @@ import org.eclipse.daanse.olap.api.tabular.ColumnKind;
  * @param property  the member property the values are read from, e.g. {@code KEY0}, {@code MEMBER_VALUE}; empty for
  *                  the members' names
  * @param kind      what the values are
+ * @param calculated whether the level holds calculated members of the catalog, which are rows too
  */
 public record ModelColumn(String table, String name, String hierarchy, String level, int depth, DaxType type,
-        Optional<String> property, ColumnKind kind) {
+        Optional<String> property, ColumnKind kind, boolean calculated) {
 
     public ModelColumn {
         Objects.requireNonNull(table, "table");
@@ -45,16 +46,22 @@ public record ModelColumn(String table, String name, String hierarchy, String le
         Objects.requireNonNull(kind, "kind");
     }
 
+    /** A column of a level without calculated members. */
+    public ModelColumn(String table, String name, String hierarchy, String level, int depth, DaxType type,
+            Optional<String> property, ColumnKind kind) {
+        this(table, name, hierarchy, level, depth, type, property, kind, false);
+    }
+
     /** A column of a member property, or of the names of the level's members where there is none. */
     public ModelColumn(String table, String name, String hierarchy, String level, int depth, DaxType type,
             Optional<String> property) {
         this(table, name, hierarchy, level, depth, type, property,
-                property.isPresent() ? ColumnKind.PROPERTY : ColumnKind.NAME);
+                property.isPresent() ? ColumnKind.PROPERTY : ColumnKind.NAME, false);
     }
 
     /** A column of the names of the level's members. */
     public ModelColumn(String table, String name, String hierarchy, String level, int depth, DaxType type) {
-        this(table, name, hierarchy, level, depth, type, Optional.empty(), ColumnKind.NAME);
+        this(table, name, hierarchy, level, depth, type, Optional.empty(), ColumnKind.NAME, false);
     }
 
     /**
@@ -63,6 +70,11 @@ public record ModelColumn(String table, String name, String hierarchy, String le
      */
     public boolean ofTheMember() {
         return kind == ColumnKind.NAME || kind == ColumnKind.KEY || kind == ColumnKind.UNIQUE_NAME;
+    }
+
+    /** @return the members of the column's level in MDX, the calculated ones among them where there are */
+    public String members() {
+        return level + (calculated ? ".AllMembers" : ".Members");
     }
 
     /** @return the column name as DAX writes it, e.g. {@code Store[City]} */

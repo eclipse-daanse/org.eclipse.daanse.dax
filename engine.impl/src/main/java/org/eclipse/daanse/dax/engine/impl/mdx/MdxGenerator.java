@@ -543,7 +543,7 @@ public final class MdxGenerator {
             ModelColumn outerColumn = outer.get(column.hierarchy());
             String members;
             if (outerColumn == null) {
-                members = column.level() + ".Members";
+                members = column.members();
             } else if (column.depth() > outerColumn.depth()) {
                 members = "Descendants(" + column.hierarchy() + ".CurrentMember, " + column.level() + ")";
             } else {
@@ -566,7 +566,7 @@ public final class MdxGenerator {
     private static String set(Summarize summarize, Map<String, String> groups) {
         String set = null;
         for (ModelColumn column : deepest(summarize.groupBy()).values()) {
-            String members = groups.getOrDefault(column.hierarchy(), column.level() + ".Members");
+            String members = groups.getOrDefault(column.hierarchy(), column.members());
             set = set == null ? members : "CrossJoin(" + set + ", " + members + ")";
         }
         return set;
@@ -712,7 +712,7 @@ public final class MdxGenerator {
     private static String aggregate(ColumnAggregate aggregate) {
         ModelColumn column = aggregate.column();
         ModelColumn rows = aggregate.rows();
-        String members = "Existing " + rows.level() + ".Members";
+        String members = "Existing " + rows.members();
         String row = rows.hierarchy() + ".CurrentMember";
         String member = memberOfRow(column, rows, row);
         String value = typed(member, column);
