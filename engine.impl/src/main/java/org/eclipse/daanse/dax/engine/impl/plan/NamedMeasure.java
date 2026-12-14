@@ -39,10 +39,22 @@ public record NamedMeasure(String name, ScalarPlan expression) {
     }
 
     /**
-     * @return the type of the column: the measure's, or {@link DaxType#VARIANT}
-     *         for an expression of measures
+     * @return the type of the column: the measure's, the aggregation's of a
+     *         column, or {@link DaxType#VARIANT} for an expression of measures
      */
     public DaxType type() {
-        return expression instanceof ScalarPlan.MeasureValue value ? value.measure().type() : DaxType.VARIANT;
+        return switch (expression) {
+        case ScalarPlan.MeasureValue value -> value.measure().type();
+        case ScalarPlan.ColumnAggregate aggregate -> aggregate.type();
+        default -> DaxType.VARIANT;
+        };
+    }
+
+    /**
+     * @return whether the column's values are those of measures, each in its
+     *         own type; an aggregation of a column has the aggregation's type
+     */
+    public boolean ofMeasures() {
+        return !(expression instanceof ScalarPlan.ColumnAggregate);
     }
 }
