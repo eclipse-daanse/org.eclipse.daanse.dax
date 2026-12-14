@@ -129,6 +129,7 @@ class TabularModelBuilderTest {
         when(pier.namedApartFromKey()).thenReturn(true);
         when(pier.keyPartTypes()).thenReturn(List.of(Property.Datatype.TYPE_INTEGER));
         when(pier.hasValueColumn()).thenReturn(true);
+        when(pier.valueApartFromName()).thenReturn(true);
         when(pier.memberValueType()).thenReturn(Property.Datatype.TYPE_INTEGER);
         Property[] properties = { property("Shore", false), property("Berths", false, Property.Datatype.TYPE_INTEGER),
                 property("$key", false), property("Key", true) };
