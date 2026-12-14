@@ -794,6 +794,8 @@ public final class MdxGenerator {
         // CCur, which the cube does not know: the number rounded to four places
         case Currency currency -> "Round(CDbl(" + condition(currency.operand(), columns, current) + "), "
                 + ScalarPlan.CURRENCY_SCALE + ")";
+        case ScalarPlan.Call call ->
+            throw new IllegalArgumentException(call.operation() + " is computed on the rows, as MDX treats BLANK otherwise");
         };
     }
 

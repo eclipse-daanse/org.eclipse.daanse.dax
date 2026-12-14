@@ -15,6 +15,7 @@ package org.eclipse.daanse.dax.engine.impl.plan;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -39,6 +40,7 @@ import org.eclipse.daanse.dax.engine.impl.model.ModelTable;
 import org.eclipse.daanse.dax.engine.impl.model.TabularModel;
 import org.eclipse.daanse.dax.engine.impl.plan.EvaluatePlan.SortKey;
 import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan.Aggregation;
+import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan.Call;
 import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan.ColumnAggregate;
 import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan.ColumnValue;
 import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan.Comparison;
@@ -49,6 +51,7 @@ import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan.IsBlank;
 import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan.Logical;
 import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan.MeasureValue;
 import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan.Not;
+import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan.Operation;
 import org.eclipse.daanse.dax.model.api.ColumnDefinition;
 import org.eclipse.daanse.dax.model.api.DaxStatement;
 import org.eclipse.daanse.dax.model.api.DefineClause;
@@ -58,6 +61,7 @@ import org.eclipse.daanse.dax.model.api.OrderByItem;
 import org.eclipse.daanse.dax.model.api.ParameterDefinition;
 import org.eclipse.daanse.dax.model.api.TableDefinition;
 import org.eclipse.daanse.dax.model.api.VariableDefinition;
+import org.eclipse.daanse.dax.model.api.expression.ArithmeticExpression;
 import org.eclipse.daanse.dax.model.api.expression.BooleanExpression;
 import org.eclipse.daanse.dax.model.api.expression.BooleanExpression.BooleanOperator;
 import org.eclipse.daanse.dax.model.api.expression.BooleanLiteral;
@@ -72,6 +76,7 @@ import org.eclipse.daanse.dax.model.api.expression.LogicalExpression.LogicalOper
 import org.eclipse.daanse.dax.model.api.expression.NumericLiteral;
 import org.eclipse.daanse.dax.model.api.expression.Parameter;
 import org.eclipse.daanse.dax.model.api.expression.RowConstructor;
+import org.eclipse.daanse.dax.model.api.expression.StringExpression;
 import org.eclipse.daanse.dax.model.api.expression.Scalar;
 import org.eclipse.daanse.dax.model.api.expression.NotExpression;
 import org.eclipse.daanse.dax.model.api.expression.SignExpression;
@@ -250,23 +255,46 @@ public final class Binder {
             expressions.add(arguments.get(i + 1));
         }
         List<NamedMeasure> measures = new ArrayList<>();
+        List<ScalarPlan> plans = new ArrayList<>();
         for (int i = 0; i < expressions.size(); i++) {
             Optional<ScalarPlan> onCube = cubeExpression(expressions.get(i), "ROW");
             if (onCube.isPresent()) {
                 measures.add(new NamedMeasure(names.get(i), onCube.get()));
             }
+            plans.add(onCube.isPresent() ? onCube.get() : scalar(expressions.get(i), null));
         }
-        if (measures.size() == expressions.size()) {
+        if (measures.size() == expressions.size() && measures.stream().allMatch(m -> onCube(m.expression()))) {
             return summarize(List.of(), measures);
         }
         if (!measures.isEmpty()) {
-            throw notSupported("ROW mixing measures and other expressions");
+            // the rows compute the rest, over the parts the cube computes
+            List<NamedMeasure> parts = new ArrayList<>();
+            List<AddColumns.Added> added = new ArrayList<>();
+            for (int i = 0; i < plans.size(); i++) {
+                added.add(new AddColumns.Added(names.get(i), residual(plans.get(i), 0, parts, names.get(i)),
+                        type(plans.get(i), List.of())));
+            }
+            return new AddColumns(summarize(List.of(), parts), 0, added);
         }
         List<Object> values = new ArrayList<>();
-        for (DaxExpression expression : expressions) {
-            values.add(constant(expression));
+        List<DaxType> types = new ArrayList<>();
+        for (ScalarPlan plan : plans) {
+            try {
+                values.add(plan.evaluate(List.of()));
+            } catch (DaxExecutionException e) {
+                throw new DaxSemanticException(e.getMessage(), e);
+            }
+            types.add(type(plan, List.of()));
         }
-        return constantTable(names, List.of(values));
+        TablePlan table = constantTable(names, List.of(values));
+        // a BLANK has the type of its expression, e.g. BLANK() & BLANK() of text
+        List<DaxColumn> columns = new ArrayList<>(table.columns());
+        for (int i = 0; i < columns.size(); i++) {
+            if (values.get(i) == null && types.get(i) != DaxType.VARIANT) {
+                columns.set(i, new DaxColumn(columns.get(i).name(), columns.get(i).table(), types.get(i)));
+            }
+        }
+        return new ConstantTable(columns, ((ConstantTable) table).rows());
     }
 
     private TablePlan summarizeColumns(List<DaxExpression> arguments) throws DaxSemanticException {
@@ -293,6 +321,9 @@ public final class Binder {
                             + " of no measure"));
             measures.add(new NamedMeasure(name, onCube));
         }
+        if (measures.stream().anyMatch(m -> !onCube(m.expression()))) {
+            return summarizedOnRows(groupBy, measures, filters);
+        }
         Summarize summarize = (Summarize) summarize(groupBy, measures);
         filters = withoutNonBlankFilters(summarize, filters);
         if (filters.isEmpty()) {
@@ -301,6 +332,45 @@ public final class Binder {
         Summarize filtered = new Summarize(summarize.groupBy(), measures, Optional.empty(), Optional.empty(), filters);
         checkFilters(filtered, filters);
         return filtered;
+    }
+
+    /**
+     * {@code SUMMARIZECOLUMNS} of expressions the rows compute over parts the cube computes, see {@link #residual}:
+     * the groups where a part is not BLANK, or all where an expression is not BLANK of BLANK parts, as
+     * {@code [a] + 1}; of them those where an expression is not BLANK.
+     */
+    private TablePlan summarizedOnRows(List<ModelColumn> groupBy, List<NamedMeasure> measures,
+            List<TablePlan> filters) throws DaxSemanticException {
+        List<ModelColumn> grouped = ((Summarize) summarize(groupBy, List.of())).groupBy();
+        int width = grouped.size();
+        List<NamedMeasure> parts = new ArrayList<>();
+        List<AddColumns.Added> added = new ArrayList<>();
+        for (NamedMeasure measure : measures) {
+            added.add(new AddColumns.Added(measure.name(), residual(measure.expression(), width, parts, measure.name()),
+                    type(measure.expression(), List.of())));
+        }
+        boolean blankOfBlank = added.stream().allMatch(a -> blankOfBlank(a.expression(), width + parts.size()));
+        Summarize source;
+        if (blankOfBlank) {
+            source = new Summarize(grouped, parts);
+            filters = withoutNonBlankFilters(source, filters);
+            source = new Summarize(grouped, parts, Optional.empty(), Optional.empty(), filters);
+        } else {
+            // the parts keep no group: every combination is one
+            source = new Summarize(grouped, List.of(), Optional.empty(), Optional.empty(), filters, parts);
+        }
+        if (!filters.isEmpty()) {
+            checkFilters(source, filters);
+        }
+        List<ScalarPlan> notBlank = new ArrayList<>();
+        for (int i = 0; i < added.size(); i++) {
+            notBlank.add(new Not(new IsBlank(new ColumnValue(width + i))));
+        }
+        ScalarPlan any = notBlank.get(0);
+        for (ScalarPlan next : notBlank.subList(1, notBlank.size())) {
+            any = new Logical(LogicalOperator.OR, any, next);
+        }
+        return new Filter(new AddColumns(source, width, added), any);
     }
 
     /**
@@ -388,6 +458,9 @@ public final class Binder {
             ScalarPlan onCube = cubeExpression(expression, "SUMMARIZE")
                     .orElseThrow(() -> notSupported("SUMMARIZE with an expression of kind " + kind(expression)
                             + " of no measure"));
+            if (!onCube(onCube)) {
+                throw notSupported("SUMMARIZE with arithmetic or functions of measures; ADDCOLUMNS of it computes them");
+            }
             measures.add(new NamedMeasure(name, onCube));
             subtotals.add(null);
         }
@@ -676,6 +749,7 @@ public final class Binder {
         case Not not -> aggregatesColumns(not.operand());
         case IsBlank isBlank -> aggregatesColumns(isBlank.operand());
         case Currency currency -> aggregatesColumns(currency.operand());
+        case Call call -> call.arguments().stream().anyMatch(Binder::aggregatesColumns);
         case MeasureValue measure -> false;
         case Constant constant -> false;
         case ColumnValue column -> false;
@@ -855,6 +929,7 @@ public final class Binder {
         case Not not -> usesColumns(not.operand(), columns);
         case IsBlank isBlank -> usesColumns(isBlank.operand(), columns);
         case Currency currency -> usesColumns(currency.operand(), columns);
+        case Call call -> call.arguments().stream().anyMatch(a -> usesColumns(a, columns));
         default -> false;
         };
     }
@@ -963,6 +1038,7 @@ public final class Binder {
         case Not not -> usedColumns(not.operand());
         case IsBlank isBlank -> usedColumns(isBlank.operand());
         case Currency currency -> usedColumns(currency.operand());
+        case Call call -> call.arguments().stream().mapToInt(Binder::usedColumns).max().orElse(-1);
         default -> -1;
         };
     }
@@ -1410,6 +1486,7 @@ public final class Binder {
         case Not not -> new Not(remapped(not.operand(), index));
         case IsBlank isBlank -> new IsBlank(remapped(isBlank.operand(), index));
         case Currency currency -> new Currency(remapped(currency.operand(), index));
+        case Call call -> new Call(call.operation(), call.arguments().stream().map(a -> remapped(a, index)).toList());
         case Constant constant -> constant;
         case MeasureValue measure -> measure;
         case ColumnAggregate aggregate -> aggregate;
@@ -1534,6 +1611,7 @@ public final class Binder {
         case Not not -> collectMeasures(not.operand(), measures, accepted);
         case IsBlank isBlank -> collectMeasures(isBlank.operand(), measures, accepted);
         case Currency currency -> collectMeasures(currency.operand(), measures, accepted);
+        case Call call -> call.arguments().stream().allMatch(a -> collectMeasures(a, measures, accepted));
         case ColumnAggregate aggregate -> false;
         };
     }
@@ -1559,8 +1637,9 @@ public final class Binder {
     }
 
     /**
-     * @return the expression as the cube computes it, e.g. a measure or
-     *         {@code ISBLANK} of one; empty if it uses no measure
+     * @return the expression of measures, e.g. a measure or {@code ISBLANK} of one; computed by the cube if
+     *         {@link #onCube(ScalarPlan)}, else on the rows over its parts the cube computes, see
+     *         {@link #residual}; empty if it uses no measure
      */
     private Optional<ScalarPlan> cubeExpression(DaxExpression expression, String function)
             throws DaxSemanticException {
@@ -1573,10 +1652,24 @@ public final class Binder {
         if (!usesMeasure(plan)) {
             return Optional.empty();
         }
-        if (!onCube(plan)) {
+        if (!onCube(plan) && !onRows(plan)) {
             throw notSupported(function + " with a measure in an expression with IN, BLANK or dates");
         }
         return Optional.of(plan);
+    }
+
+    /** @return whether the rows compute the plan over the parts the cube computes, see {@link #residual} */
+    private static boolean onRows(ScalarPlan plan) {
+        return switch (plan) {
+        case Call call -> true;
+        case Comparison comparison -> onRows(comparison.left()) || onRows(comparison.right());
+        case InList in -> onRows(in.value());
+        case Logical logical -> onRows(logical.left()) || onRows(logical.right());
+        case Not not -> onRows(not.operand());
+        case IsBlank isBlank -> onRows(isBlank.operand());
+        case Currency currency -> onRows(currency.operand());
+        default -> false;
+        };
     }
 
     /** @return the expression of a measure of a table, which is the whole expression of its column */
@@ -1647,8 +1740,15 @@ public final class Binder {
             ScalarPlan condition = and(onCube);
             // a part on measures may compare the text of columns grouped by too, e.g. by ||
             if (!onCube(condition, groupedColumns(source))) {
-                throw notSupported("FILTER by a condition joining measures with columns other than grouped by "
-                        + "and compared with text, with IN of other than text, BLANK or dates other than by &&");
+                if (!onRows(condition)) {
+                    throw notSupported("FILTER by a condition joining measures with columns other than grouped by "
+                            + "and compared with text, with IN of other than text, BLANK or dates other than by &&");
+                }
+                // computed on the rows, over the parts the cube computes for each, which are left out after
+                int width = source.columns().size();
+                List<NamedMeasure> parts = new ArrayList<>();
+                onRows.add(residual(condition, width, parts, "FILTER"));
+                return new AddColumns(new Filter(withAdded(source, parts, "FILTER"), and(onRows)), width, List.of());
             }
             source = filteredByCube(source, condition);
         }
@@ -1722,29 +1822,30 @@ public final class Binder {
         // a constant orders nothing; the cube's columns come before those computed on the rows
         List<NamedMeasure> onCube = new ArrayList<>();
         List<AddColumns.Added> onRows = new ArrayList<>();
+        // of each order, the column of the cube's, or minus one minus that of the rows'
+        int[] orderColumns = new int[orders.size()];
         for (int i = 0; i < orders.size(); i++) {
             ScalarPlan order = orders.get(i);
             if (order instanceof ColumnValue || order instanceof Constant) {
                 continue;
             }
-            if (usesMeasure(order)) {
-                if (!onCube(order)) {
-                    throw notSupported("TOPN by a measure in an expression with columns, IN, BLANK or dates");
-                }
+            if (usesMeasure(order) && onCube(order)) {
                 onCube.add(new NamedMeasure("TOPN " + (i + 1), order));
+                orderColumns[i] = onCube.size() - 1;
             } else {
-                onRows.add(new AddColumns.Added("TOPN " + (i + 1), order, type(order, columns)));
+                ScalarPlan onTheRows = usesMeasure(order) ? residual(order, width, onCube, "TOPN " + (i + 1)) : order;
+                onRows.add(new AddColumns.Added("TOPN " + (i + 1), onTheRows, type(order, columns)));
+                orderColumns[i] = -onRows.size();
             }
         }
         List<SortKey> keys = new ArrayList<>();
-        int cube = 0;
-        int rows = 0;
         for (int i = 0; i < orders.size(); i++) {
             ScalarPlan order = orders.get(i);
             if (order instanceof ColumnValue column) {
                 keys.add(new SortKey(column.column(), ascending.get(i)));
             } else if (!(order instanceof Constant)) {
-                int column = usesMeasure(order) ? width + cube++ : width + onCube.size() + rows++;
+                int column = orderColumns[i] >= 0 ? width + orderColumns[i]
+                        : width + onCube.size() - orderColumns[i] - 1;
                 keys.add(new SortKey(column, ascending.get(i)));
             }
         }
@@ -1786,21 +1887,26 @@ public final class Binder {
                 throw new DaxSemanticException("ADDCOLUMNS: the column [" + name + "] exists already");
             }
             ScalarPlan expression = measureScalar(arguments.get(i + 1), columns);
-            if (usesMeasure(expression)) {
-                if (!onCube(expression)) {
-                    throw notSupported("ADDCOLUMNS with a measure in an expression with columns, IN, BLANK or dates");
-                }
+            if (usesMeasure(expression) && onCube(expression)) {
                 // computed by the cube, for each row
                 NamedMeasure measure = new NamedMeasure(name, expression);
                 onCube.add(measure);
                 added.add(new AddColumns.Added(name, new ColumnValue(width + onCube.size() - 1), measure.type()));
+            } else if (usesMeasure(expression)) {
+                // computed on the rows, over the parts the cube computes for each
+                added.add(new AddColumns.Added(name, residual(expression, width, onCube, name),
+                        type(expression, columns)));
             } else {
                 added.add(new AddColumns.Added(name, expression, type(expression, columns)));
             }
         }
         if (!onCube.isEmpty()) {
             source = withAdded(source, onCube, "ADDCOLUMNS");
-            if (onCube.size() == added.size()) {
+            boolean asAdded = onCube.size() == added.size();
+            for (int i = 0; asAdded && i < added.size(); i++) {
+                asAdded = added.get(i).expression().equals(new ColumnValue(width + i));
+            }
+            if (asAdded) {
                 // the cube's columns are the last ones, in order
                 return source;
             }
@@ -1862,6 +1968,7 @@ public final class Binder {
         case Not not -> DaxType.BOOLEAN;
         case IsBlank isBlank -> DaxType.BOOLEAN;
         case Currency currency -> DaxType.DECIMAL;
+        case Call call -> type(call, columns);
         case ColumnAggregate aggregate -> aggregate.type();
         };
     }
@@ -1947,6 +2054,7 @@ public final class Binder {
         case Not not -> usesMeasure(not.operand());
         case IsBlank isBlank -> usesMeasure(isBlank.operand());
         case Currency currency -> usesMeasure(currency.operand());
+        case Call call -> call.arguments().stream().anyMatch(Binder::usesMeasure);
         // computed by the cube, as a measure
         case ColumnAggregate aggregate -> true;
         };
@@ -1980,6 +2088,8 @@ public final class Binder {
         case IsBlank isBlank -> isBlank.operand() instanceof MeasureValue;
         // a number the cube computes: a measure, or of measures
         case Currency currency -> !(currency.operand() instanceof ColumnValue) && onCube(currency.operand(), columns);
+        // MDX treats BLANK otherwise: computed on the rows, see residual
+        case Call call -> false;
         case ColumnAggregate aggregate -> true;
         };
     }
@@ -2197,6 +2307,15 @@ public final class Binder {
         return switch (expression) {
         case NumericLiteral number -> new Constant(number(number.value()));
         case SignExpression sign -> signed(sign, row);
+        case ArithmeticExpression arithmetic -> call(switch (arithmetic.operator()) {
+            case ADD -> Operation.ADD;
+            case MINUS -> Operation.SUBTRACT;
+            case MULTIPLY -> Operation.MULTIPLY;
+            case DIVIDE -> Operation.DIVIDE;
+            case POWER -> Operation.POWER;
+            }, List.of(scalar(arithmetic.left(), row), scalar(arithmetic.right(), row)));
+        case StringExpression text ->
+            call(Operation.CONCATENATE, List.of(scalar(text.left(), row), scalar(text.right(), row)));
         case NotExpression not -> new Not(scalar(not.operand(), row));
         case StringLiteral string -> new Constant(string.value());
         case BooleanLiteral bool -> new Constant(bool.value());
@@ -2209,6 +2328,7 @@ public final class Binder {
         case FunctionCall call when call.functionName().equalsIgnoreCase("OR") -> logical(call, LogicalOperator.OR, row);
         case FunctionCall call when call.functionName().equalsIgnoreCase("CALCULATE") -> calculate(call, row);
         case FunctionCall call when call.functionName().equalsIgnoreCase("CURRENCY") -> currency(call, row);
+        case FunctionCall call when operation(call.functionName()).isPresent() -> function(call, row);
         case FunctionCall call when Aggregation.of(call.functionName()).isPresent() -> columnAggregate(call, row);
         case FunctionCall call when call.functionName().equalsIgnoreCase("COUNTROWS") -> countRows(call, row);
         case FunctionCall call when call.arguments().isEmpty() -> switch (call.functionName().toUpperCase(Locale.ROOT)) {
@@ -2398,7 +2518,152 @@ public final class Binder {
             }
             }
         }
-        throw notSupported("the sign of a value that is no number" + where(row));
+        return call(Operation.NEGATE, List.of(operand));
+    }
+
+    /** @return the operation of a scalar function computed on the rows, see {@link Operation} */
+    private static Optional<Operation> operation(String function) {
+        return Optional.ofNullable(switch (function.toUpperCase(Locale.ROOT)) {
+        case "DIVIDE" -> Operation.DIVIDE_OR;
+        case "IF" -> Operation.IF;
+        case "SWITCH" -> Operation.SWITCH;
+        case "COALESCE" -> Operation.COALESCE;
+        case "DATE" -> Operation.DATE;
+        case "VALUE" -> Operation.VALUE;
+        case "FORMAT" -> Operation.FORMAT;
+        case "ABS" -> Operation.ABS;
+        case "ROUND" -> Operation.ROUND;
+        case "INT" -> Operation.INT;
+        default -> null;
+        });
+    }
+
+    private ScalarPlan function(FunctionCall call, List<DaxColumn> row) throws DaxSemanticException {
+        Operation operation = operation(call.functionName()).orElseThrow();
+        int count = call.arguments().size();
+        String takes = switch (operation) {
+        case DIVIDE_OR -> count == 2 || count == 3 ? null : "a numerator, a denominator and an alternate result";
+        case IF -> count == 2 || count == 3 ? null : "a condition, a value if TRUE and one if FALSE";
+        case SWITCH -> count >= 3 ? null : "a value, pairs of a value and a result, and a result else";
+        case COALESCE -> count >= 2 ? null : "at least two values";
+        case DATE -> count == 3 ? null : "a year, a month and a day";
+        case FORMAT -> count == 2 ? null : "a value and a format string";
+        case ROUND -> count == 2 ? null : "a number and the digits to round it to";
+        default -> count == 1 ? null : "one value";
+        };
+        if (takes != null) {
+            throw new DaxSemanticException(call.functionName().toUpperCase(Locale.ROOT) + " takes " + takes);
+        }
+        List<ScalarPlan> arguments = new ArrayList<>();
+        for (DaxExpression argument : call.arguments()) {
+            arguments.add(scalar(argument, row));
+        }
+        return call(operation, arguments);
+    }
+
+    /**
+     * @return the operation on the arguments; of constants, the value it gives, unless BLANK, whose type the
+     *         operation tells
+     */
+    private static ScalarPlan call(Operation operation, List<ScalarPlan> arguments) throws DaxSemanticException {
+        Call call = new Call(operation, arguments);
+        if (arguments.stream().allMatch(Constant.class::isInstance)) {
+            try {
+                Object value = call.evaluate(List.of());
+                if (value != null) {
+                    return new Constant(value);
+                }
+            } catch (DaxExecutionException e) {
+                throw new DaxSemanticException(e.getMessage(), e);
+            }
+        }
+        return call;
+    }
+
+    /** @return the type of the values of an operation, as Analysis Services types them */
+    private static DaxType type(Call call, List<DaxColumn> columns) {
+        List<ScalarPlan> arguments = call.arguments();
+        List<ScalarPlan> results = switch (call.operation()) {
+        case IF -> arguments.subList(1, arguments.size());
+        case SWITCH -> {
+            List<ScalarPlan> branches = new ArrayList<>();
+            for (int i = 2; i < arguments.size(); i += 2) {
+                branches.add(arguments.get(i));
+            }
+            if (arguments.size() % 2 == 0) {
+                branches.add(arguments.get(arguments.size() - 1));
+            }
+            yield branches;
+        }
+        default -> arguments;
+        };
+        // BLANK has the type of the other values
+        List<DaxType> types = new ArrayList<>();
+        for (ScalarPlan result : results) {
+            if (!(result instanceof Constant constant && constant.value() == null)) {
+                types.add(type(result, columns));
+            }
+        }
+        return switch (call.operation()) {
+        case ADD, SUBTRACT, MULTIPLY, NEGATE, ABS -> DaxScalars.numberType(types);
+        case DIVIDE, DIVIDE_OR, POWER, VALUE, ROUND -> DaxType.DOUBLE;
+        case CONCATENATE, FORMAT -> DaxType.STRING;
+        case INT -> DaxType.INTEGER;
+        case DATE -> DaxType.DATETIME;
+        case IF, SWITCH, COALESCE -> {
+            Set<DaxType> distinct = EnumSet.noneOf(DaxType.class);
+            distinct.addAll(types);
+            if (distinct.size() == 1) {
+                yield distinct.iterator().next();
+            }
+            yield distinct.isEmpty() || EnumSet.of(DaxType.INTEGER, DaxType.DECIMAL, DaxType.DOUBLE)
+                    .containsAll(distinct) ? DaxScalars.numberType(types) : DaxType.VARIANT;
+        }
+        };
+    }
+
+    /**
+     * Splits what the cube computes from what the rows compute: a measure, or a condition the cube computes of
+     * measures, is a part, a column the cube adds to the rows; operations on parts, as MDX treats BLANK otherwise,
+     * and on the columns of the rows are computed on the rows.
+     *
+     * @param offset the column of the first part
+     * @param parts  the parts, added to, each once
+     * @param name   the name of the column computed, of its parts
+     * @return the plan on the rows, of their columns and the parts after {@code offset}
+     */
+    private static ScalarPlan residual(ScalarPlan plan, int offset, List<NamedMeasure> parts, String name) {
+        if (usesMeasure(plan) && onCube(plan)) {
+            for (int i = 0; i < parts.size(); i++) {
+                if (parts.get(i).expression().equals(plan)) {
+                    return new ColumnValue(offset + i);
+                }
+            }
+            parts.add(new NamedMeasure(name + " " + (parts.size() + 1), plan));
+            return new ColumnValue(offset + parts.size() - 1);
+        }
+        return switch (plan) {
+        case Call call -> new Call(call.operation(),
+                call.arguments().stream().map(a -> residual(a, offset, parts, name)).toList());
+        case Comparison comparison -> new Comparison(comparison.operator(),
+                residual(comparison.left(), offset, parts, name), residual(comparison.right(), offset, parts, name));
+        case InList in -> new InList(residual(in.value(), offset, parts, name), in.values());
+        case Logical logical -> new Logical(logical.operator(), residual(logical.left(), offset, parts, name),
+                residual(logical.right(), offset, parts, name));
+        case Not not -> new Not(residual(not.operand(), offset, parts, name));
+        case IsBlank isBlank -> new IsBlank(residual(isBlank.operand(), offset, parts, name));
+        case Currency currency -> new Currency(residual(currency.operand(), offset, parts, name));
+        default -> plan;
+        };
+    }
+
+    /** @return whether the plan on the rows is BLANK where all the columns it uses are, as {@code [a] * 2} */
+    private static boolean blankOfBlank(ScalarPlan plan, int columns) {
+        try {
+            return plan.evaluate(Collections.nCopies(columns, null)) == null;
+        } catch (DaxExecutionException | RuntimeException e) {
+            return false;
+        }
     }
 
     private static Object number(BigDecimal value) {

@@ -263,6 +263,78 @@ public sealed interface ScalarPlan {
         }
     }
 
+    /** The operators and scalar functions a {@link Call} computes, see {@link DaxScalars}. */
+    enum Operation {
+        ADD, SUBTRACT, MULTIPLY,
+        /** {@code /}. */
+        DIVIDE, POWER, NEGATE,
+        /** {@code &}. */
+        CONCATENATE,
+        /** The function {@code DIVIDE}, with an alternate result. */
+        DIVIDE_OR, IF, SWITCH, COALESCE, DATE, VALUE, FORMAT, ABS, ROUND, INT
+    }
+
+    /**
+     * An operator or scalar function of DAX on the values of its operands, computed on the rows, as MDX treats BLANK
+     * otherwise; the operands are computed only where needed, as the branches of {@code IF}.
+     */
+    record Call(Operation operation, List<ScalarPlan> arguments) implements ScalarPlan {
+
+        public Call {
+            Objects.requireNonNull(operation, "operation");
+            arguments = List.copyOf(arguments);
+        }
+
+        @Override
+        public Object evaluate(List<Object> row) throws DaxExecutionException {
+            return switch (operation) {
+            case ADD -> DaxScalars.add(value(0, row), value(1, row));
+            case SUBTRACT -> DaxScalars.subtract(value(0, row), value(1, row));
+            case MULTIPLY -> DaxScalars.multiply(value(0, row), value(1, row));
+            case DIVIDE -> DaxScalars.divide(value(0, row), value(1, row));
+            case POWER -> DaxScalars.power(value(0, row), value(1, row));
+            case NEGATE -> DaxScalars.negate(value(0, row));
+            case CONCATENATE -> DaxScalars.concatenate(value(0, row), value(1, row));
+            case DIVIDE_OR -> {
+                Object divisor = value(1, row);
+                boolean none = divisor == null || DaxScalars.number(divisor, "DIVIDE").doubleValue() == 0;
+                yield none ? (arguments.size() > 2 ? value(2, row) : null)
+                        : DaxScalars.divide(value(0, row), divisor, null);
+            }
+            case IF -> logical(value(0, row), "IF") ? value(1, row) : arguments.size() > 2 ? value(2, row) : null;
+            case SWITCH -> {
+                Object value = value(0, row);
+                int i = 1;
+                for (; i + 1 < arguments.size(); i += 2) {
+                    if (compare(value, value(i, row)) == 0) {
+                        yield value(i + 1, row);
+                    }
+                }
+                yield i < arguments.size() ? value(i, row) : null;
+            }
+            case COALESCE -> {
+                for (int i = 0; i < arguments.size(); i++) {
+                    Object value = value(i, row);
+                    if (value != null) {
+                        yield value;
+                    }
+                }
+                yield null;
+            }
+            case DATE -> DaxScalars.date(value(0, row), value(1, row), value(2, row));
+            case VALUE -> DaxScalars.value(value(0, row));
+            case FORMAT -> DaxScalars.format(value(0, row), value(1, row), Locale.US);
+            case ABS -> DaxScalars.abs(value(0, row));
+            case ROUND -> DaxScalars.round(value(0, row), arguments.size() > 1 ? value(1, row) : null);
+            case INT -> DaxScalars.integer(value(0, row));
+            };
+        }
+
+        private Object value(int argument, List<Object> row) throws DaxExecutionException {
+            return arguments.get(argument).evaluate(row);
+        }
+    }
+
     /** The places of a currency value, as of {@link DaxType#DECIMAL}. */
     int CURRENCY_SCALE = 4;
 
@@ -307,6 +379,13 @@ public sealed interface ScalarPlan {
         case Not not -> new Not(withMeasures(not.operand(), measures));
         case IsBlank isBlank -> new IsBlank(withMeasures(isBlank.operand(), measures));
         case Currency currency -> new Currency(withMeasures(currency.operand(), measures));
+        case Call call -> {
+            List<ScalarPlan> arguments = new ArrayList<>();
+            for (ScalarPlan argument : call.arguments()) {
+                arguments.add(withMeasures(argument, measures));
+            }
+            yield new Call(call.operation(), arguments);
+        }
         case Constant constant -> constant;
         case ColumnValue column -> column;
         case ColumnAggregate aggregate -> aggregate;

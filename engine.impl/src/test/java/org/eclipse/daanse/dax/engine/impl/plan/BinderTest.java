@@ -645,11 +645,9 @@ class BinderTest {
             "EVALUATE TOPN(1, 'Product', 'Date'[Year])|the column Date[Year] is not in the table the condition is computed on", //
             "EVALUATE TOPN(1, ROW(\"S\", [Sales Amount]), [Unit Sales])|TOPN by a measure of ROW is not supported yet", //
             "EVALUATE TOPN(1, {1}, [Sales Amount])|TOPN of a table constructor by a measure is not supported yet", //
-            "EVALUATE TOPN(1, 'Product', [Sales Amount] IN {1})|TOPN by a measure in an expression with columns, IN, BLANK or dates is not supported yet", //
             "EVALUATE FILTER(TOPN(1, 'Product', [Sales Amount]), [Unit Sales] > 1)|FILTER of TOPN by a measure is not supported yet", //
             "EVALUATE SUMMARIZECOLUMNS('Product'[Category], \"x\", [Sales Amount] IN {1})|SUMMARIZECOLUMNS with a measure in an expression with IN, BLANK or dates is not supported yet", //
             "EVALUATE SUMMARIZECOLUMNS('Product'[Category], \"x\", 1)|SUMMARIZECOLUMNS with an expression of kind NumericLiteral of no measure is not supported yet", //
-            "EVALUATE ROW(\"a\", 1, \"b\", ISBLANK([Sales Amount]))|ROW mixing measures and other expressions is not supported yet", //
             "EVALUATE KEEPFILTERS('Product')|KEEPFILTERS can only be used as a filter table, e.g. of SUMMARIZECOLUMNS, or as the table FILTER, TOPN or ADDCOLUMNS iterates", //
             "EVALUATE DISTINCT(KEEPFILTERS(VALUES('Product'[Category])))|KEEPFILTERS can only be used as a filter table, e.g. of SUMMARIZECOLUMNS, or as the table FILTER, TOPN or ADDCOLUMNS iterates", //
             "EVALUATE FILTER(KEEPFILTERS('Product', 'Date'), TRUE)|KEEPFILTERS takes one table", //
@@ -692,7 +690,6 @@ class BinderTest {
             "EVALUATE ADDCOLUMNS({1}, \"a\", 1, \"A\", 2)|ADDCOLUMNS: the column [A] exists already", //
             "EVALUATE ADDCOLUMNS({1}, \"S\", [Sales Amount])|ADDCOLUMNS of a table constructor by a measure is not supported yet", //
             "EVALUATE ADDCOLUMNS(ROW(\"a\", [Sales Amount]), \"b\", [Unit Sales])|ADDCOLUMNS by a measure of ROW is not supported yet", //
-            "EVALUATE ADDCOLUMNS('Product', \"x\", [Sales Amount] > 1 && 'Product'[Category] = \"Bikes\")|ADDCOLUMNS with a measure in an expression with columns, IN, BLANK or dates is not supported yet", //
             "EVALUATE ADDCOLUMNS(ADDCOLUMNS('Product', \"a\", 1), \"S\", [Sales Amount])|ADDCOLUMNS by a measure of ADDCOLUMNS computing columns is not supported yet", //
             "EVALUATE ADDCOLUMNS(SUMMARIZECOLUMNS('Product'[Category], FILTER(VALUES('Markets'[Country]), [Sales] > 1), \"S\", [Sales Amount]), \"U\", [Unit Sales])|ADDCOLUMNS by a measure of SUMMARIZECOLUMNS with filter tables is not supported yet", //
             "EVALUATE ADDCOLUMNS({\"a\"}, \"n\", NOT([Value]))|NOT cannot convert the value 'a' of type STRING to TRUE/FALSE", //
@@ -700,7 +697,9 @@ class BinderTest {
             "EVALUATE {ISBLANK()}|ISBLANK takes one value", //
             "EVALUATE {ISBLANK(@missing)}|the parameter @missing has no value", //
             "EVALUATE {NOT(\"x\")}|NOT cannot convert the value 'x' of type STRING to TRUE/FALSE", //
-            "EVALUATE ROW(\"a\", 1, \"b\", [Sales Amount])|ROW mixing measures and other expressions is not supported yet" })
+            "EVALUATE ROW(\"x\", IF(1, 2, 3, 4))|IF takes a condition, a value if TRUE and one if FALSE", //
+            "EVALUATE ROW(\"x\", 1 + \"Bikes\")|+ cannot convert the value 'Bikes' of type STRING to a number", //
+            "EVALUATE SUMMARIZE('Product', 'Product'[Category], \"x\", [Sales Amount] + 1)|SUMMARIZE with arithmetic or functions of measures; ADDCOLUMNS of it computes them is not supported yet" })
     void reportsWhatDoesNotFit(String dax, String message) {
         assertThatThrownBy(() -> bind(dax)).isInstanceOf(DaxSemanticException.class).hasMessage(message);
     }
@@ -712,8 +711,8 @@ class BinderTest {
                 .hasMessage("Failed to resolve name 'NOSUCHFUNCTION'. It is not a valid table or a function name.");
         assertThatThrownBy(() -> bind("EVALUATE NOSUCHTABLE(1)")).as("an unknown table function")
                 .hasMessage("Failed to resolve name 'NOSUCHTABLE'. It is not a valid table or a function name.");
-        assertThatThrownBy(() -> bind("EVALUATE ROW(\"x\", IF(TRUE, 1, 2))")).as("a function of DAX")
-                .isInstanceOf(DaxSemanticException.class).hasMessageStartingWith("the function IF ")
+        assertThatThrownBy(() -> bind("EVALUATE ROW(\"x\", UPPER(\"x\"))")).as("a function of DAX")
+                .isInstanceOf(DaxSemanticException.class).hasMessageStartingWith("the function UPPER ")
                 .hasMessageEndingWith(" is not supported yet");
         assertThatThrownBy(() -> bind("EVALUATE TREATAS({1}, 'Product'[Category])")).as("a table function of DAX")
                 .hasMessage("the table function TREATAS is not supported yet");
