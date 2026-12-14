@@ -14,6 +14,7 @@ package org.eclipse.daanse.dax.engine.impl.plan;
 
 import java.math.BigDecimal;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.eclipse.daanse.dax.engine.impl.TestModel.CATEGORY;
 import static org.eclipse.daanse.dax.engine.impl.TestModel.MARKETS;
@@ -33,6 +34,10 @@ import org.eclipse.daanse.dax.engine.api.DaxColumn;
 import org.eclipse.daanse.dax.engine.api.DaxSemanticException;
 import org.eclipse.daanse.dax.engine.api.DaxType;
 import org.eclipse.daanse.dax.engine.impl.TestModel;
+import org.eclipse.daanse.dax.engine.impl.model.ModelColumn;
+import org.eclipse.daanse.dax.engine.impl.model.ModelMeasure;
+import org.eclipse.daanse.dax.engine.impl.model.ModelTable;
+import org.eclipse.daanse.dax.engine.impl.model.TabularModel;
 import org.eclipse.daanse.dax.engine.impl.plan.EvaluatePlan.SortKey;
 import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan.ColumnValue;
 import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan.Comparison;
@@ -43,6 +48,7 @@ import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan.MeasureValue;
 import org.eclipse.daanse.dax.engine.impl.plan.ScalarPlan.Not;
 import org.eclipse.daanse.dax.model.api.expression.BooleanExpression.BooleanOperator;
 import org.eclipse.daanse.dax.model.api.expression.LogicalExpression.LogicalOperator;
+import org.eclipse.daanse.olap.api.tabular.ColumnKind;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -72,6 +78,36 @@ class BinderTest {
     void tableReferenceGroupsByAllItsColumns() throws Exception {
         assertThat(single("EVALUATE 'Product'")).isEqualTo(new Summarize(List.of(CATEGORY, SUBCATEGORY), List.of()));
         assertThat(single("EVALUATE product")).isEqualTo(new Summarize(List.of(CATEGORY, SUBCATEGORY), List.of()));
+    }
+
+    /** A pier's table: a key apart from the name, a value and a property, and the table of a measure group. */
+    private static TabularModel piers() {
+        String h = "[Start].[Start]";
+        String l = "[Start].[Start].[Pier]";
+        return new TabularModel("[Boats]", List.of(new ModelTable("Start", List.of(
+                new ModelColumn("Start", "Pier.Key0", h, l, 2, DaxType.INTEGER, Optional.of("KEY0"), ColumnKind.KEY),
+                new ModelColumn("Start", "Pier", h, l, 2, DaxType.STRING),
+                new ModelColumn("Start", "Pier.Value", h, l, 2, DaxType.INTEGER, Optional.of("MEMBER_VALUE"),
+                        ColumnKind.VALUE),
+                new ModelColumn("Start", "Pier.Shore", h, l, 2, DaxType.STRING, Optional.of("Shore"),
+                        ColumnKind.PROPERTY))),
+                new ModelTable("Rentals", List.of())), List.of(new ModelMeasure("Boats", "[Measures].[Boats]")));
+    }
+
+    @Test
+    void aWholeTableGivesTheColumnsThatNameItsRows() throws Exception {
+        TabularModel model = piers();
+        TablePlan plan = new Binder(model, Map.of()).bind(Parsers.DAX.newParser("EVALUATE 'Start'").parseDaxStatement()).evaluates().get(0).table();
+
+        assertThat(plan).isEqualTo(new Summarize(List.of(model.table("Start").orElseThrow().column("Pier.Key0")
+                .orElseThrow(), model.table("Start").orElseThrow().column("Pier").orElseThrow()), List.of()));
+    }
+
+    @Test
+    void theTableOfAGroupHasNoColumnsToGive() {
+        assertThatExceptionOfType(DaxSemanticException.class)
+                .isThrownBy(() -> new Binder(piers(), Map.of()).bind(Parsers.DAX.newParser("EVALUATE 'Rentals'").parseDaxStatement()))
+                .withMessage("An Evaluate statement cannot return a table without columns.");
     }
 
     @Test

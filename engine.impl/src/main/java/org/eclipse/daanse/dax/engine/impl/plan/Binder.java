@@ -188,7 +188,12 @@ public final class Binder {
     private TablePlan tableReference(String name) throws DaxSemanticException {
         ModelTable table = model.table(name)
                 .orElseThrow(() -> new DaxSemanticException("the table '" + name + "' does not exist"));
-        return summarize(table.columns(), List.of());
+        if (table.columns().isEmpty()) {
+            // a measure group's table holds measures, which are no columns
+            throw new DaxSemanticException("An Evaluate statement cannot return a table without columns.");
+        }
+        // the columns that name its rows: the attributes' keys, unique names and names
+        return summarize(table.columns().stream().filter(ModelColumn::ofTheMember).toList(), List.of());
     }
 
     private TablePlan tableConstructor(TableConstructor constructor) throws DaxSemanticException {
