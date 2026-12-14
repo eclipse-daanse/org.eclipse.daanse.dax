@@ -169,17 +169,18 @@ final class DaxResultImpl implements DaxResult {
     }
 
     /**
-     * The inner table of {@code GENERATE} is not filtered by the outer row; only its measures see it. Of a hierarchy
-     * of both, the cube computes the inner rows of the outer member, its ancestor or its descendants; the others are
-     * BLANK in the outer row's filter and are added, unless the inner table leaves out the rows of BLANK measures.
+     * The inner table of {@code GENERATE} is not filtered by the outer row; only its measures see it. Of a dimension
+     * of both, the cube computes the inner rows of the outer member, of its hierarchy its ancestor or its descendants,
+     * of another the members that share a row with it; the others are BLANK in the outer row's filter and are added,
+     * unless the inner table leaves out the rows of BLANK measures.
      */
     private List<List<Object>> generate(Generate generate) throws DaxException {
         Summarize inner = generate.inner();
         List<List<Object>> related = distinct(runner.run(MdxGenerator.generate(cube, generate)),
                 inner.allMeasures().isEmpty());
-        Set<String> outerHierarchies = Summarize.filterColumns(generate.outer()).stream().map(ModelColumn::hierarchy)
-                .collect(Collectors.toSet());
-        boolean shared = inner.groupBy().stream().anyMatch(c -> outerHierarchies.contains(c.hierarchy()));
+        Set<String> outerDimensions = Summarize.filterColumns(generate.outer()).stream()
+                .map(c -> dimensionOf(c.hierarchy())).collect(Collectors.toSet());
+        boolean shared = inner.groupBy().stream().anyMatch(c -> outerDimensions.contains(dimensionOf(c.hierarchy())));
         if (!shared || !inner.measures().isEmpty() || inner.condition().isPresent() || !inner.byValues().isEmpty()) {
             return related;
         }
@@ -206,6 +207,12 @@ final class DaxResultImpl implements DaxResult {
             }
         }
         return rows;
+    }
+
+    /** @return the dimension of a hierarchy's unique name, as {@code [Dimension]} of {@code [Dimension].[Hierarchy]} */
+    private static String dimensionOf(String hierarchy) {
+        int end = hierarchy.indexOf("].");
+        return end < 0 ? hierarchy : hierarchy.substring(0, end + 1);
     }
 
     private static List<List<Object>> sorted(List<List<Object>> rows, List<SortKey> keys) {
