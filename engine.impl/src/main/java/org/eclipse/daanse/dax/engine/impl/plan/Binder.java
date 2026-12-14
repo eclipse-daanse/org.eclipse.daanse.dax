@@ -109,6 +109,13 @@ import org.eclipse.daanse.dax.model.api.expression.VariableReference;
  */
 public final class Binder {
 
+    /** Analysis Services' numbers of the refusals it shares: Cannot find table, a column cannot be found. */
+    static final long NO_SUCH_TABLE = 0xC13A0003L;
+    static final long NO_SUCH_COLUMN = 0xC13A0004L;
+    /** Analysis Services: An Evaluate statement cannot return a table without columns. */
+    static final long TABLE_WITHOUT_COLUMNS = 0xC13A009FL;
+
+
     private final TabularModel model;
     private final Map<String, Object> parameters = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final Map<String, Object> variables = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
@@ -186,10 +193,11 @@ public final class Binder {
 
     private TablePlan tableReference(String name) throws DaxSemanticException {
         ModelTable table = model.table(name)
-                .orElseThrow(() -> new DaxSemanticException("the table '" + name + "' does not exist"));
+                .orElseThrow(() -> new DaxSemanticException("the table '" + name + "' does not exist", NO_SUCH_TABLE));
         if (table.columns().isEmpty()) {
             // a measure group's table holds measures, which are no columns
-            throw new DaxSemanticException("An Evaluate statement cannot return a table without columns.");
+            throw new DaxSemanticException("An Evaluate statement cannot return a table without columns.",
+                    TABLE_WITHOUT_COLUMNS);
         }
         // the columns that name its rows: the attributes' keys, unique names and names
         return summarize(table.columns().stream().filter(ModelColumn::ofTheMember).toList(), List.of());
@@ -474,7 +482,7 @@ public final class Binder {
         if (name != null) {
             // its columns only: the table of several hierarchies is not computed
             return new Summarized(model.table(name)
-                    .orElseThrow(() -> new DaxSemanticException("the table '" + name + "' does not exist")).columns(),
+                    .orElseThrow(() -> new DaxSemanticException("the table '" + name + "' does not exist", NO_SUCH_TABLE)).columns(),
                     Optional.empty());
         }
         TablePlan plan = table(table);
@@ -1948,9 +1956,10 @@ public final class Binder {
     private ModelColumn column(Identifier identifier) throws DaxSemanticException {
         String[] name = tableAndName(identifier);
         ModelTable table = model.table(name[0])
-                .orElseThrow(() -> new DaxSemanticException("the table '" + name[0] + "' does not exist"));
+                .orElseThrow(() -> new DaxSemanticException("the table '" + name[0] + "' does not exist", NO_SUCH_TABLE));
         return table.column(name[1]).orElseThrow(
-                () -> new DaxSemanticException("the column '" + name[0] + "'[" + name[1] + "] does not exist"));
+                () -> new DaxSemanticException("the column '" + name[0] + "'[" + name[1] + "] does not exist",
+                        NO_SUCH_COLUMN));
     }
 
     /**
@@ -2159,7 +2168,7 @@ public final class Binder {
     /** @return the column whose members are the rows of the table */
     private ModelColumn rowsOf(String name) throws DaxSemanticException {
         ModelTable table = model.table(name)
-                .orElseThrow(() -> new DaxSemanticException("the table '" + name + "' does not exist"));
+                .orElseThrow(() -> new DaxSemanticException("the table '" + name + "' does not exist", NO_SUCH_TABLE));
         return table.rows().orElseThrow(() -> new DaxSemanticException("the table '" + name + "' has no rows"));
     }
 

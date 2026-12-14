@@ -31,4 +31,13 @@ public final class DaxSyntaxException extends DaxException {
     public DaxSyntaxException(String message, Throwable cause) {
         super(message, cause);
     }
+
+    /**
+     * @param code     the number Analysis Services gives the same failure, e.g. {@code 0xC10E0002L}
+     * @param location where in the query text it is; {@code null} where not known
+     * @param cause    the parser's failure
+     */
+    public DaxSyntaxException(String message, long code, Location location, Throwable cause) {
+        super(message, code, location, cause);
+    }
 }

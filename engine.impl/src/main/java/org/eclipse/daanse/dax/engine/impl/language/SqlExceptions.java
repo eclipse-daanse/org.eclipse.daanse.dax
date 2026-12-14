@@ -44,12 +44,20 @@ public final class SqlExceptions {
     private SqlExceptions() {
     }
 
+    /**
+     * @return the failure as a {@link SQLException}: Analysis Services' number for it, where known, is its vendor
+     *         code (the 32 bits of the unsigned number), and its place in the query text stands in front of the
+     *         message as Analysis Services writes it, {@code Query (1, 23) ...}
+     */
     public static SQLException of(DaxException e) {
+        int code = (int) e.code().orElse(0L);
+        String message = e.location().map(l -> "Query (" + l.line() + ", " + l.column() + ") ").orElse("")
+                + e.getMessage();
         return switch (e) {
-        case DaxSyntaxException syntax -> new SQLSyntaxErrorException(syntax.getMessage(), SYNTAX_OR_SEMANTIC, syntax);
-        case DaxSemanticException semantic -> new SQLSyntaxErrorException(semantic.getMessage(), SYNTAX_OR_SEMANTIC,
+        case DaxSyntaxException syntax -> new SQLSyntaxErrorException(message, SYNTAX_OR_SEMANTIC, code, syntax);
+        case DaxSemanticException semantic -> new SQLSyntaxErrorException(message, SYNTAX_OR_SEMANTIC, code,
                 semantic);
-        case DaxExecutionException execution -> new SQLException(execution.getMessage(), GENERAL, execution);
+        case DaxExecutionException execution -> new SQLException(message, GENERAL, code, execution);
         case DaxCancelledException cancelled -> cancelled.reason() == DaxCancelledException.Reason.TIMEOUT
                 ? new SQLTimeoutException(cancelled.getMessage(), TIMEOUT, cancelled)
                 : new SQLException(cancelled.getMessage(), CANCELLED, cancelled);

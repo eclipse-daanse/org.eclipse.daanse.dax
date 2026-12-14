@@ -12,6 +12,7 @@
  */
 package org.eclipse.daanse.dax.engine.api;
 
+import java.util.Optional;
 import java.util.OptionalLong;
 
 /**
@@ -25,21 +26,45 @@ public abstract sealed class DaxException extends Exception
 
     private final long code;
 
+    private final transient Location location;
+
+    /**
+     * Where in the query text a failure is, as Analysis Services places it ({@code Query (1, 23)}).
+     *
+     * @param line   the line, from 1
+     * @param column the column, from 1
+     */
+    public record Location(int line, int column) {
+    }
+
     protected DaxException(String message) {
         this(message, 0L);
     }
 
     protected DaxException(String message, Throwable cause) {
-        super(message, cause);
-        this.code = 0L;
+        this(message, 0L, null, cause);
     }
 
     /**
      * @param code the number Analysis Services gives the same failure, e.g. {@code 3241803832}; 0 for none
      */
     protected DaxException(String message, long code) {
-        super(message);
+        this(message, code, null, null);
+    }
+
+    /**
+     * @param code     the number Analysis Services gives the same failure; 0 for none
+     * @param location where in the query text it is; {@code null} where not known
+     */
+    protected DaxException(String message, long code, Location location, Throwable cause) {
+        super(message, cause);
         this.code = code;
+        this.location = location;
+    }
+
+    /** @return where in the query text the failure is; empty where not known */
+    public Optional<Location> location() {
+        return Optional.ofNullable(location);
     }
 
     /** @return the number Analysis Services gives the same failure, as XMLA's ErrorCode; empty where none is known */

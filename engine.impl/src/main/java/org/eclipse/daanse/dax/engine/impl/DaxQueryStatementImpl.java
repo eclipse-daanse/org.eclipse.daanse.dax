@@ -108,17 +108,23 @@ final class DaxQueryStatementImpl implements DaxQueryStatement {
         }
     }
 
+    /** The number Analysis Services gives a query its parser refuses. */
+    static final long SYNTAX_INCORRECT = 0xC10E0002L;
+
     private DaxStatement parse(String daxText) throws DaxSyntaxException {
         try {
             return parsers.newParser(daxText).parseDaxStatement();
         } catch (DaxParserException e) {
             String message = e.getMessage() == null ? "invalid DAX" : e.getMessage().strip();
-            // the position goes into the message, which is all a caller passes on
+            boolean placed = e.line() != DaxParserException.UNKNOWN_POSITION;
+            // the position goes into the message too, for a caller that passes the message on alone
             String position = e.line() + ":" + e.column();
-            if (e.line() != DaxParserException.UNKNOWN_POSITION && !message.contains(position)) {
+            if (placed && !message.contains(position)) {
                 message = message + " (line " + e.line() + ", column " + e.column() + ")";
             }
-            throw new DaxSyntaxException(message, e);
+            // Analysis Services: 0xC10E0002 "Parser: The syntax for '...' is incorrect."
+            throw new DaxSyntaxException(message, SYNTAX_INCORRECT,
+                    placed ? new DaxException.Location(e.line(), e.column()) : null, e);
         }
     }
 

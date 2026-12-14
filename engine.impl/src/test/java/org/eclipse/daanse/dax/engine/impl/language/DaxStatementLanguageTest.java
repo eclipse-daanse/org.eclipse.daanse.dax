@@ -107,4 +107,27 @@ class DaxStatementLanguageTest {
         assertThat(timedOut.getSQLState()).isEqualTo("HYT00");
         assertThat(timedOut instanceof SQLTimeoutException).isTrue();
     }
+
+    /** The number Analysis Services gives a failure travels as the vendor code, the place of a syntax error first. */
+    @Test
+    void aFailureCarriesItsNumberAndPlace() {
+        assertThatThrownBy(() -> language.execute(connection("Sales"), "EVALUATE\n  ROW(\"x\" 1)", Map.of()))
+                .isInstanceOfSatisfying(SQLSyntaxErrorException.class, e -> {
+                    assertThat(Integer.toUnsignedLong(e.getErrorCode())).as("Parser: the syntax is incorrect")
+                            .isEqualTo(0xC10E0002L);
+                    assertThat(e.getMessage()).as("the place the parser names").startsWith("Query (2, ");
+                });
+        SQLException sum = SqlExceptions.of(new DaxSemanticException("The function SUM takes ...", 3241803832L));
+        assertThat(Integer.toUnsignedLong(sum.getErrorCode())).isEqualTo(3241803832L);
+        assertThat(sum.getMessage()).as("no place known").isEqualTo("The function SUM takes ...");
+        assertThat(SqlExceptions.of(new DaxExecutionException("x")).getErrorCode()).as("no number").isZero();
+    }
+
+    /** A table or column the model does not have is refused with Analysis Services' number. */
+    @Test
+    void anUnknownTableHasItsNumber() {
+        assertThatThrownBy(() -> language.execute(connection("Sales"), "EVALUATE 'Nowhere'", Map.of()))
+                .isInstanceOfSatisfying(SQLSyntaxErrorException.class, e -> assertThat(
+                        Integer.toUnsignedLong(e.getErrorCode())).isEqualTo(0xC13A0003L));
+    }
 }
