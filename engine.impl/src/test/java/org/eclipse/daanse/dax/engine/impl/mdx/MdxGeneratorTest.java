@@ -16,6 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.eclipse.daanse.dax.engine.impl.TestModel.CATEGORY;
 import static org.eclipse.daanse.dax.engine.impl.TestModel.MARKETS;
+import static org.eclipse.daanse.dax.engine.impl.TestModel.MEASURES;
 import static org.eclipse.daanse.dax.engine.impl.TestModel.SALES;
 import static org.eclipse.daanse.dax.engine.impl.TestModel.SALES_AMOUNT;
 import static org.eclipse.daanse.dax.engine.impl.TestModel.SUBCATEGORY;
@@ -359,7 +360,8 @@ class MdxGeneratorTest {
         ModelColumn size = new ModelColumn("Store", "City.Size", "[Store]", "[Store].[City]", 1, DaxType.INTEGER,
                 Optional.of("Size"));
         ModelColumn type = new ModelColumn("Store", "Type", "[Store Type]", "[Store Type].[Type]", 1, DaxType.STRING);
-        return new TabularModel("[C]", List.of(new ModelTable("Store", List.of(city, size, type), List.of("City"))),
+        return new TabularModel("[C]", List.of(MEASURES,
+                new ModelTable("Store", List.of(city, size, type), List.of("City"))),
                 List.of());
     }
 
@@ -508,7 +510,7 @@ class MdxGeneratorTest {
     void generatesGoingDeeperLevelByLevel() throws Exception {
         ModelColumn product = new ModelColumn("Product", "Name", "[Product]", "[Product].[Name]", 3, DaxType.STRING);
         TabularModel model = new TabularModel("[Sales]",
-                List.of(new ModelTable("Product", List.of(CATEGORY, SUBCATEGORY, product)),
+                List.of(MEASURES, new ModelTable("Product", List.of(CATEGORY, SUBCATEGORY, product)),
                         new ModelTable("Date", List.of(YEAR))),
                 List.of(SALES));
         QueryPlan plan = new Binder(model, Map.of()).bind(Parsers.DAX.newParser("""
@@ -545,7 +547,8 @@ class MdxGeneratorTest {
         ModelColumn storeType = new ModelColumn("Store Type", "Store Type.Store Type.Store Type",
                 "[Store Type].[Store Type]", "[Store Type].[Store Type].[Store Type]", 1, DaxType.STRING);
         TabularModel model = new TabularModel("[Sales]",
-                List.of(new ModelTable("Time", List.of(time("Year", 1), time("Quarter", 2), time("Month", 3))),
+                List.of(MEASURES,
+                        new ModelTable("Time", List.of(time("Year", 1), time("Quarter", 2), time("Month", 3))),
                         new ModelTable("Store Type", List.of(storeType))),
                 List.of(sales, cost, lastPeriod));
         QueryPlan plan = new Binder(model, Map.of()).bind(Parsers.DAX.newParser("""
@@ -578,7 +581,7 @@ class MdxGeneratorTest {
         ModelColumn addressLine2 = customer("AddressLine2", 3);
         ModelColumn commuteDistance = customer("CommuteDistance", 4);
         ModelMeasure sales = new ModelMeasure("FactInternetSales", "[Measures].[FactInternetSales]");
-        TabularModel model = new TabularModel("[C]", List.of(new ModelTable("DimCustomer",
+        TabularModel model = new TabularModel("[C]", List.of(MEASURES, new ModelTable("DimCustomer",
                 List.of(birthDate, addressLine1, addressLine2, commuteDistance))), List.of(sales));
         QueryPlan plan = new Binder(model, Map.of()).bind(Parsers.DAX.newParser("""
                 EVALUATE CALCULATETABLE(ROW("S", 'Measures'[FactInternetSales]),
@@ -629,7 +632,7 @@ class MdxGeneratorTest {
                 "[Customers].[Customers].[City]", 1, DaxType.STRING);
         ModelColumn name = new ModelColumn("Customers", "Customers.Customers.Name", "[Customers].[Customers]",
                 "[Customers].[Customers].[Name]", 2, DaxType.STRING);
-        return new TabularModel("[C]", List.of(new ModelTable("Customers", List.of(city,
+        return new TabularModel("[C]", List.of(MEASURES, new ModelTable("Customers", List.of(city,
                 new ModelColumn("Customers", "Customers.Customers.City.Population", city.hierarchy(), city.level(), 1,
                         DaxType.STRING, Optional.of("Population")),
                 name, new ModelColumn("Customers", "Customers.Customers.Name.Gender", name.hierarchy(), name.level(), 2,
@@ -650,7 +653,7 @@ class MdxGeneratorTest {
         ModelColumn education = new ModelColumn("Education Level", "Education Level.Education Level.Education Level",
                 "[Education Level].[Education Level]", "[Education Level].[Education Level].[Education Level]", 1,
                 DaxType.STRING);
-        TabularModel model = new TabularModel("[C]", List.of(new ModelTable("Customers", List.of(
+        TabularModel model = new TabularModel("[C]", List.of(MEASURES, new ModelTable("Customers", List.of(
                 customerLevel("Country", 1), customerLevel("City", 3), customerLevel("Name", 4))),
                 new ModelTable("Education Level", List.of(education))),
                 List.of(new ModelMeasure("Profit", "[Measures].[Profit]")));
@@ -682,7 +685,7 @@ class MdxGeneratorTest {
     @Test
     void generatesOfFiltersKeepingWhereTheStoredMeasuresComputedAreNotBlankAreDropped() throws Exception {
         ModelMeasure count = new ModelMeasure("Customer Count", "[Measures].[Customer Count]", true);
-        TabularModel model = new TabularModel("[C]", List.of(new ModelTable("Customers", List.of(
+        TabularModel model = new TabularModel("[C]", List.of(MEASURES, new ModelTable("Customers", List.of(
                 customerLevel("Country", 1), customerLevel("State Province", 2), customerLevel("City", 3),
                 customerLevel("Name", 4)))), List.of(count, new ModelMeasure("Calculated", "[Measures].[Calculated]")));
         String generate = """
@@ -741,7 +744,7 @@ class MdxGeneratorTest {
         ModelMeasure share = decomposed("Share", any(sales.uniqueName() + parent, cost.uniqueName() + parent),
                 Set.of("[Customers].[Customers]"));
         ModelMeasure average = new ModelMeasure("Avg Sales", "[Measures].[Avg Sales]");
-        TabularModel model = new TabularModel("[C]", List.of(new ModelTable("Customers", List.of(
+        TabularModel model = new TabularModel("[C]", List.of(MEASURES, new ModelTable("Customers", List.of(
                 customerLevel("Country", 1), customerLevel("State Province", 2), customerLevel("City", 3),
                 customerLevel("Name", 4)))), List.of(count, sales, cost, profit, growth, share, average));
         String dax = """
@@ -791,7 +794,8 @@ class MdxGeneratorTest {
         // a school of one hierarchy with each of the other: of a stored measure only the pairs of one school
         for (boolean stored : new boolean[] { true, false }) {
             TabularModel model = new TabularModel("[C]",
-                    List.of(new ModelTable("Schulen", List.of(art, ganztag)), new ModelTable("Date", List.of(YEAR))),
+                    List.of(MEASURES,
+                            new ModelTable("Schulen", List.of(art, ganztag)), new ModelTable("Date", List.of(YEAR))),
                     List.of(new ModelMeasure("Klassen", "[Measures].[Klassen]", stored),
                             new ModelMeasure("Schulen", "[Measures].[Schulen]", stored)));
             QueryPlan plan = new Binder(model, Map.of())
@@ -815,7 +819,7 @@ class MdxGeneratorTest {
 
     @Test
     void filtersOfNestedCalculateTablesAreKeptTogether() throws Exception {
-        TabularModel model = new TabularModel("[C]", List.of(new ModelTable("Customers", List.of(
+        TabularModel model = new TabularModel("[C]", List.of(MEASURES, new ModelTable("Customers", List.of(
                 customerLevel("Country", 1), customerLevel("State Province", 2), customerLevel("City", 3)))),
                 List.of(new ModelMeasure("Customer Count", "[Measures].[Customer Count]", true),
                         new ModelMeasure("Calculated", "[Measures].[Calculated]")));
@@ -873,7 +877,7 @@ class MdxGeneratorTest {
         // ([Employees].CurrentMember.DataMember, [Measures].[Org Salary]): CurrentMember fails of several
         ModelColumn employee = new ModelColumn("Employees", "Employees.Employees.Employee Id1",
                 "[Employees].[Employees1]", "[Employees].[Employees1].[Employee Id1]", 1, DaxType.STRING);
-        TabularModel model = new TabularModel("[HR]", List.of(new ModelTable("Employees", List.of(employee))),
+        TabularModel model = new TabularModel("[HR]", List.of(MEASURES, new ModelTable("Employees", List.of(employee))),
                 List.of(new ModelMeasure("Employee Salary", "[Measures].[Employee Salary]")));
         QueryPlan plan = bindCustomers(model, """
                 EVALUATE CALCULATETABLE(ROW("MeasuresEmployeeSalary", 'Measures'[Employee Salary]),
@@ -890,7 +894,7 @@ class MdxGeneratorTest {
     void filterByMeasuresOfAnInnerCalculateTableIsComputedWithinTheOuterFilters() throws Exception {
         ModelColumn year = new ModelColumn("Time", "Time.Time.Year", "[Time].[Time]", "[Time].[Time].[Year]", 1,
                 DaxType.STRING);
-        TabularModel model = new TabularModel("[Sales]", List.of(new ModelTable("Time", List.of(year)),
+        TabularModel model = new TabularModel("[Sales]", List.of(MEASURES, new ModelTable("Time", List.of(year)),
                 new ModelTable("Customers", List.of(customerLevel("Name", 4)))),
                 List.of(new ModelMeasure("Profit", "[Measures].[Profit]"),
                         new ModelMeasure("Store Cost", "[Measures].[Store Cost]", true),
@@ -928,7 +932,7 @@ class MdxGeneratorTest {
 
     @Test
     void filtersOfGenerateOnColumnsOfItsInnerTableRestrictTheInnerTable() throws Exception {
-        TabularModel model = new TabularModel("[C]", List.of(new ModelTable("Customers", List.of(
+        TabularModel model = new TabularModel("[C]", List.of(MEASURES, new ModelTable("Customers", List.of(
                 customerLevel("Country", 1), customerLevel("State Province", 2), customerLevel("City", 3)))),
                 List.of(new ModelMeasure("Store Cost", "[Measures].[Store Cost]", true)));
         QueryPlan plan = bindCustomers(model, """
@@ -957,7 +961,7 @@ class MdxGeneratorTest {
 
     @Test
     void filtersOnColumnsOfBothTablesOfAGenerateFilterTableRestrictBoth() throws Exception {
-        TabularModel model = new TabularModel("[C]", List.of(new ModelTable("Customers", List.of(
+        TabularModel model = new TabularModel("[C]", List.of(MEASURES, new ModelTable("Customers", List.of(
                 customerLevel("Country", 1), customerLevel("State Province", 2), customerLevel("City", 3)))),
                 List.of(new ModelMeasure("Store Cost", "[Measures].[Store Cost]", true),
                         new ModelMeasure("Unit Sales", "[Measures].[Unit Sales]", true)));
@@ -983,7 +987,7 @@ class MdxGeneratorTest {
     @Test
     void filtersOfGenerateDeeperThanItsColumnsRestrictItsRowsAndAggregateItsMeasuresOverTheMembersKept()
             throws Exception {
-        TabularModel model = new TabularModel("[C]", List.of(new ModelTable("Customers", List.of(
+        TabularModel model = new TabularModel("[C]", List.of(MEASURES, new ModelTable("Customers", List.of(
                 customerLevel("Country", 1), customerLevel("State Province", 2), customerLevel("City", 3)))),
                 List.of(new ModelMeasure("Store Cost", "[Measures].[Store Cost]", true)));
         QueryPlan plan = bindCustomers(model, """
@@ -1079,7 +1083,7 @@ class MdxGeneratorTest {
                 DaxType.DECIMAL, Optional.of(new MeasureDecomposition(Set.of(salary.uniqueName()),
                         new MeasureDecomposition.Atom(salary.uniqueName() + " at [Employees].[Employees1].DataMember"),
                         Set.of(), Set.of("[Employees].[Employees1]"))));
-        TabularModel model = new TabularModel("[HR]", List.of(new ModelTable("Employees", List.of(employee)),
+        TabularModel model = new TabularModel("[HR]", List.of(MEASURES, new ModelTable("Employees", List.of(employee)),
                 new ModelTable("Pay Type", List.of(payType))),
                 List.of(employees, salary, count, average, employeeSalary));
         String dax = """
@@ -1276,7 +1280,7 @@ class MdxGeneratorTest {
         ModelColumn storeName = new ModelColumn("Store", "Store.Store.Store Name", "[Store].[Store]",
                 "[Store].[Store].[Store Name]", 4, DaxType.STRING);
         ModelMeasure sqft = new ModelMeasure("Store Sqft", "[Measures].[Store Sqft]", true);
-        TabularModel model = new TabularModel("[C]", List.of(new ModelTable("Store", List.of(storeName,
+        TabularModel model = new TabularModel("[C]", List.of(MEASURES, new ModelTable("Store", List.of(storeName,
                 storeProperty(storeName, "Frozen Sqft", DaxType.INTEGER), storeProperty(storeName, "Store Type", DaxType.STRING),
                 storeProperty(storeName, "Street address", DaxType.STRING)))), List.of(sqft));
         QueryPlan plan = new Binder(model, Map.of()).bind(Parsers.DAX.newParser("""
@@ -1322,7 +1326,8 @@ class MdxGeneratorTest {
         ModelColumn state = new ModelColumn("Store", "Store.Store.Store State", "[Store].[Store]",
                 "[Store].[Store].[Store State]", 2, DaxType.STRING);
         ModelMeasure sqft = new ModelMeasure("Store Sqft", "[Measures].[Store Sqft]", true);
-        TabularModel model = new TabularModel("[C]", List.of(new ModelTable("Store", List.of(country, state))),
+        TabularModel model = new TabularModel("[C]", List.of(MEASURES,
+                new ModelTable("Store", List.of(country, state))),
                 List.of(sqft));
         QueryPlan plan = new Binder(model, Map.of()).bind(Parsers.DAX.newParser("""
                 EVALUATE TOPN(501, SUMMARIZE(KEEPFILTERS(GENERATE(
@@ -1340,7 +1345,8 @@ class MdxGeneratorTest {
 
         // a measure not stored may be BLANK of a group though not of its members: the groups of the rows,
         // the measures computed for them
-        TabularModel calculated = new TabularModel("[C]", List.of(new ModelTable("Store", List.of(country, state))),
+        TabularModel calculated = new TabularModel("[C]", List.of(MEASURES,
+                new ModelTable("Store", List.of(country, state))),
                 List.of(sqft, new ModelMeasure("Growth", "[Measures].[Growth]")));
         plan = new Binder(calculated, Map.of()).bind(Parsers.DAX.newParser("""
                 EVALUATE TOPN(501, SUMMARIZE(KEEPFILTERS(GENERATE(
@@ -1372,7 +1378,8 @@ class MdxGeneratorTest {
         ModelColumn city = new ModelColumn("Store", "Store.Store.Store City", "[Store].[Store]",
                 "[Store].[Store].[Store City]", 3, DaxType.STRING);
         ModelMeasure sqft = new ModelMeasure("Store Sqft", "[Measures].[Store Sqft]", true);
-        TabularModel model = new TabularModel("[C]", List.of(new ModelTable("Store", List.of(country, state, city))),
+        TabularModel model = new TabularModel("[C]", List.of(MEASURES,
+                new ModelTable("Store", List.of(country, state, city))),
                 List.of(sqft));
         QueryPlan plan = new Binder(model, Map.of()).bind(Parsers.DAX.newParser("""
                 EVALUATE TOPN(501, CALCULATETABLE(SUMMARIZE(KEEPFILTERS(GENERATE(KEEPFILTERS(GENERATE(
@@ -1441,7 +1448,7 @@ class MdxGeneratorTest {
         ModelColumn name = customerLevel("Name", 4);
         ModelColumn education = new ModelColumn("Customers", "Customers.Customers.Name.Education", name.hierarchy(),
                 name.level(), 4, DaxType.STRING, Optional.of("Education"));
-        TabularModel model = new TabularModel("[C]", List.of(new ModelTable("Customers",
+        TabularModel model = new TabularModel("[C]", List.of(MEASURES, new ModelTable("Customers",
                 List.of(country, name, education))), List.of(new ModelMeasure("Profit", "[Measures].[Profit]")));
         QueryPlan plan = bindCustomers(model, """
                 EVALUATE TOPN(10201, GENERATE(KEEPFILTERS(VALUES('Customers'[Customers.Customers.Country])),
@@ -1508,7 +1515,8 @@ class MdxGeneratorTest {
                 "[Store].[Store].[Store Name]", 4, DaxType.STRING);
         ModelColumn meat = new ModelColumn("Store", "Store.Store.Store Name.Meat Sqft", "[Store].[Store]",
                 "[Store].[Store].[Store Name]", 4, DaxType.INTEGER, Optional.of("Meat Sqft"));
-        TabularModel model = new TabularModel("[Store]", List.of(new ModelTable("Store", List.of(store, meat))),
+        TabularModel model = new TabularModel("[Store]", List.of(MEASURES,
+                new ModelTable("Store", List.of(store, meat))),
                 List.of(new ModelMeasure("Store Sqft", "[Measures].[Store Sqft]")));
         QueryPlan plan = new Binder(model, Map.of()).bind(Parsers.DAX.newParser("""
                 EVALUATE TOPN(501, ADDCOLUMNS(KEEPFILTERS(FILTER(
@@ -1535,7 +1543,8 @@ class MdxGeneratorTest {
                 "[Store].[Store].[Store Name]", 4, DaxType.STRING);
         ModelColumn frozen = new ModelColumn("Store", "Store.Store.Store Name.Frozen Sqft", "[Store].[Store]",
                 "[Store].[Store].[Store Name]", 4, DaxType.INTEGER, Optional.of("Frozen Sqft"));
-        TabularModel model = new TabularModel("[Store]", List.of(new ModelTable("Store", List.of(store, frozen))),
+        TabularModel model = new TabularModel("[Store]", List.of(MEASURES,
+                new ModelTable("Store", List.of(store, frozen))),
                 List.of(new ModelMeasure("Store Cost", "[Measures].[Store Cost]", true)));
         String frozenSqft = "[Store].[Store].CurrentMember.Properties(\"Frozen Sqft\")";
         for (String[] filter : new String[][] {
@@ -1569,7 +1578,7 @@ class MdxGeneratorTest {
         ModelColumn level = new ModelColumn("Education Level", "Education Level.Education Level.Education Level",
                 "[Education Level].[Education Level]", "[Education Level].[Education Level].[Education Level]", 1,
                 DaxType.STRING);
-        TabularModel model = new TabularModel("[C]", List.of(new ModelTable("Customers",
+        TabularModel model = new TabularModel("[C]", List.of(MEASURES, new ModelTable("Customers",
                 List.of(city, name, education, gender)), new ModelTable("Education Level", List.of(level))),
                 List.of(new ModelMeasure("Profit", "[Measures].[Profit]"),
                         new ModelMeasure("Customer Count", "[Measures].[Customer Count]", true)));

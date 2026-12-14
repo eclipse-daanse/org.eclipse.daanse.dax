@@ -103,8 +103,9 @@ import org.eclipse.daanse.dax.model.api.expression.VariableReference;
  * constructor, {@code &&}, {@code ||}, {@code AND}, {@code OR}, {@code NOT} and {@code ISBLANK} of
  * constants and columns, {@code SUM}, {@code AVERAGE}, {@code MIN}, {@code MAX},
  * {@code COUNT}, {@code COUNTA} and {@code DISTINCTCOUNT} of a column and
- * {@code CALCULATE} without filters, computed by the cube, constant {@code VAR} and parameter definitions, and {@code ORDER BY} result columns. Anything else
- * fails as not supported yet.
+ * {@code CALCULATE} without filters, computed by the cube, constant {@code VAR} and parameter definitions,
+ * {@code MEASURE} definitions of a table of the model, computed where referred to, and {@code ORDER BY} result
+ * columns. Anything else fails as not supported yet.
  * </p>
  */
 public final class Binder {
@@ -122,6 +123,10 @@ public final class Binder {
     private final TabularModel model;
     private final Map<String, Object> parameters = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final Map<String, Object> variables = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    /** The measures the query defines, by name; they take the place of the model's of their names. */
+    private final Map<String, MeasureDefinition> definedMeasures = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    /** The defined measures being bound, one referring to the next. */
+    private final Set<String> bindingMeasures = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
 
     /**
      * @param model      the model the query refers to
@@ -140,6 +145,12 @@ public final class Binder {
      *                              what is not supported yet
      */
     public QueryPlan bind(DaxStatement statement) throws DaxSemanticException {
+        // a measure refers to those defined after it too
+        for (DefineClause clause : statement.defineClauses()) {
+            if (clause instanceof MeasureDefinition measure) {
+                declare(measure);
+            }
+        }
         for (DefineClause clause : statement.defineClauses()) {
             define(clause);
         }
@@ -161,7 +172,8 @@ public final class Binder {
                 parameters.put(parameter.name(), constant(parameter.expression()));
             }
         }
-        case MeasureDefinition m -> throw notSupported("DEFINE MEASURE");
+        // bound where it is referred to; bound here too, so that a fault shows where it is not
+        case MeasureDefinition measure -> definedMeasure(measure.expression(), tableAndName(measure.name())[1]);
         case TableDefinition t -> throw notSupported("DEFINE TABLE");
         case ColumnDefinition c -> throw notSupported("DEFINE COLUMN");
         }
@@ -1976,9 +1988,51 @@ public final class Binder {
                         NO_SUCH_COLUMN));
     }
 
+    /** A measure the query defines, of a table of the model. */
+    private void declare(MeasureDefinition measure) throws DaxSemanticException {
+        String[] name = tableAndName(measure.name());
+        measureTable(name[0]);
+        if (definedMeasures.putIfAbsent(name[1], measure) != null) {
+            throw new DaxSemanticException("the measure [" + name[1] + "] is defined twice");
+        }
+    }
+
+    /** @throws DaxSemanticException if a measure is qualified by a table the model has not */
+    private void measureTable(String table) throws DaxSemanticException {
+        if (model.table(table).isEmpty()) {
+            throw new DaxSemanticException("the table '" + table + "' does not exist", NO_SUCH_TABLE);
+        }
+    }
+
     /**
-     * @return the measure the expression refers to, as {@code [Measure]} or
-     *         {@code 'Table'[Measure]}; empty if it is no such reference
+     * @param reference where the measure is referred to
+     * @return the expression of the measure the query defines of that name, bound where it is referred to; empty if
+     *         the query defines none
+     */
+    private Optional<ScalarPlan> definedMeasure(DaxExpression reference, String name) throws DaxSemanticException {
+        MeasureDefinition measure = definedMeasures.get(name);
+        if (measure == null) {
+            return Optional.empty();
+        }
+        if (!bindingMeasures.add(name)) {
+            throw new DaxSemanticException("the measure [" + name + "] refers to itself");
+        }
+        DaxExpression outer = measureRoot;
+        // its expression is the whole of the one referring to it only where the reference is
+        if (measureRoot == reference) {
+            measureRoot = measure.expression();
+        }
+        try {
+            return Optional.of(scalar(measure.expression(), List.of()));
+        } finally {
+            measureRoot = outer;
+            bindingMeasures.remove(name);
+        }
+    }
+
+    /**
+     * @return the measure of the model the expression refers to, as {@code [Measure]} or
+     *         {@code 'Table'[Measure]}; empty if it is no such reference, or one to a measure the query defines
      */
     private Optional<ModelMeasure> measureReference(DaxExpression expression) throws DaxSemanticException {
         if (formatString(expression).isPresent()) {
@@ -1986,12 +2040,22 @@ public final class Binder {
             return Optional.empty();
         }
         if (expression instanceof Scalar scalar) {
+            if (definedMeasures.containsKey(scalar.name())) {
+                return Optional.empty();
+            }
             return Optional.of(model.measure(scalar.name())
                     .orElseThrow(() -> new DaxSemanticException("the measure [" + scalar.name() + "] does not exist")));
         }
         if (expression instanceof Identifier identifier) {
             String[] name = tableAndName(identifier);
+            if (definedMeasures.containsKey(name[1])) {
+                measureTable(name[0]);
+                return Optional.empty();
+            }
             Optional<ModelMeasure> measure = model.measure(name[1]);
+            if (measure.isPresent()) {
+                measureTable(name[0]);
+            }
             if (measure.isEmpty()) {
                 throw new DaxSemanticException(
                         "'" + name[0] + "'[" + name[1] + "] is no measure; only measures are supported here yet");
@@ -2105,18 +2169,30 @@ public final class Binder {
             yield new Constant(variables.get(variable.name()));
         }
         case Identifier identifier when row != null -> {
-            // 'Measures'[Sales] is a measure, unless the row has such a column
+            // 'Measures'[Sales] is a measure, one the query defines first, unless the row has such a column
             String name = qualifiedName(identifier);
-            Optional<ModelMeasure> measure = model.measure(tableAndName(identifier)[1]);
-            yield indexOf(row, name) < 0 && measure.isPresent() ? new MeasureValue(measure.get())
-                    : columnValue(name, row);
+            String[] parts = tableAndName(identifier);
+            if (indexOf(row, name) >= 0) {
+                yield columnValue(name, row);
+            }
+            Optional<ScalarPlan> defined = definedMeasure(expression, parts[1]);
+            Optional<ModelMeasure> measure = model.measure(parts[1]);
+            if (defined.isPresent() || measure.isPresent()) {
+                measureTable(parts[0]);
+            }
+            yield defined.isPresent() ? defined.get()
+                    : measure.isPresent() ? new MeasureValue(measure.get()) : columnValue(name, row);
         }
         case Scalar scalar when row != null -> {
-            // [S] is a column of the row first, e.g. of SUMMARIZECOLUMNS, then a measure
+            // [S] is a column of the row first, e.g. of SUMMARIZECOLUMNS, then a measure, one the query defines first
+            if (indexOf(row, "[" + scalar.name() + "]") >= 0) {
+                yield columnValue("[" + scalar.name() + "]", row);
+            }
+            Optional<ScalarPlan> defined = definedMeasure(expression, scalar.name());
             Optional<ModelMeasure> measure = model.measure(scalar.name());
-            yield indexOf(row, "[" + scalar.name() + "]") < 0 && measure.isPresent()
-                    ? new MeasureValue(measure.get())
-                    : columnValue("[" + scalar.name() + "]", row);
+            yield defined.isPresent() ? defined.get()
+                    : measure.isPresent() ? new MeasureValue(measure.get())
+                            : columnValue("[" + scalar.name() + "]", row);
         }
         case FunctionCall call -> throw unsupported("the function", call.functionName(), where(row));
         default -> throw notSupported("an expression of kind " + kind(expression) + where(row));

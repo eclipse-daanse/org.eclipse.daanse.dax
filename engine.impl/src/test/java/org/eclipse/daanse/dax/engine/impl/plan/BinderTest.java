@@ -18,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.eclipse.daanse.dax.engine.impl.TestModel.CATEGORY;
 import static org.eclipse.daanse.dax.engine.impl.TestModel.MARKETS;
+import static org.eclipse.daanse.dax.engine.impl.TestModel.MEASURES;
 import static org.eclipse.daanse.dax.engine.impl.TestModel.SALES;
 import static org.eclipse.daanse.dax.engine.impl.TestModel.SALES_AMOUNT;
 import static org.eclipse.daanse.dax.engine.impl.TestModel.SUBCATEGORY;
@@ -84,7 +85,7 @@ class BinderTest {
     private static TabularModel piers() {
         String h = "[Start].[Start]";
         String l = "[Start].[Start].[Pier]";
-        return new TabularModel("[Boats]", List.of(new ModelTable("Start", List.of(
+        return new TabularModel("[Boats]", List.of(MEASURES, new ModelTable("Start", List.of(
                 new ModelColumn("Start", "Pier.Key0", h, l, 2, DaxType.INTEGER, Optional.of("KEY0"), ColumnKind.KEY),
                 new ModelColumn("Start", "Pier", h, l, 2, DaxType.STRING),
                 new ModelColumn("Start", "Pier.Value", h, l, 2, DaxType.INTEGER, Optional.of("MEMBER_VALUE"),
@@ -611,7 +612,7 @@ class BinderTest {
             "EVALUATE ROW(\"x\", [Profit])|the measure [Profit] does not exist", //
             "EVALUATE {@missing}|the parameter @missing has no value", //
             "EVALUATE {1} ORDER BY [Other]|ORDER BY [Other]: no such column in the result", //
-            "DEFINE MEASURE 'Product'[M] = 1 EVALUATE {1}|DEFINE MEASURE is not supported yet", //
+            "DEFINE MEASURE 'Shop'[M] = 1 EVALUATE {1}|the table 'Shop' does not exist", //
             "EVALUATE FILTER('Product')|FILTER takes a table and a condition", //
             "EVALUATE FILTER('Product', 'Date'[Year] = \"2020\")|the column Date[Year] is not in the table the condition is computed on", //
             "EVALUATE FILTER('Product', [Other] = 1)|the column [Other] is not in the table the condition is computed on", //

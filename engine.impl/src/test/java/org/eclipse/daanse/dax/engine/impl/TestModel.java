@@ -25,6 +25,9 @@ import org.eclipse.daanse.dax.engine.impl.model.TabularModel;
  */
 public final class TestModel {
 
+    /** The table of the measures of no group, which every cube has. */
+    public static final ModelTable MEASURES = new ModelTable("Measures", List.of());
+
     public static final ModelColumn CATEGORY = column("Product", "Category", "[Product]", "[Product].[Category]", 1);
     public static final ModelColumn SUBCATEGORY = column("Product", "Subcategory", "[Product]",
             "[Product].[Subcategory]", 2);
@@ -42,7 +45,8 @@ public final class TestModel {
 
     public static TabularModel model() {
         return new TabularModel("[Sales]",
-                List.of(new ModelTable("Product", List.of(CATEGORY, SUBCATEGORY)), new ModelTable("Date", List.of(YEAR)),
+                List.of(MEASURES, new ModelTable("Product", List.of(CATEGORY, SUBCATEGORY)),
+                        new ModelTable("Date", List.of(YEAR)),
                         new ModelTable("Store", List.of(CITY, STORE_TYPE)), new ModelTable("Markets", List.of(MARKETS))),
                 List.of(SALES_AMOUNT, UNIT_SALES, SALES));
     }
