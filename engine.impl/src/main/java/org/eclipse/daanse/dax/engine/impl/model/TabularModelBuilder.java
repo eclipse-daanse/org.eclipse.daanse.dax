@@ -69,7 +69,8 @@ public final class TabularModelBuilder {
                     columns.add(column(table, column));
                 }
             }
-            tables.add(new ModelTable(table.name(), columns));
+            tables.add(new ModelTable(table.name(), columns,
+                    table.kind() == TableKind.DIMENSION ? table.key() : List.of()));
             for (TableMeasure measure : table.measures()) {
                 all.add(measure.measure());
             }

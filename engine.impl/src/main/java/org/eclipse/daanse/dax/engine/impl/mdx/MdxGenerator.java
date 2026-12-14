@@ -398,7 +398,9 @@ public final class MdxGenerator {
             if (i < summarize.measures().size()) {
                 keeping.add(member);
             }
-            sources.add(new ValueSource.CellValue(i));
+            sources.add(measure.expression() instanceof ColumnAggregate aggregate
+                    ? new ValueSource.CellValue(i, Optional.of(aggregate.type()))
+                    : new ValueSource.CellValue(i));
         }
         if (!mdx.isEmpty()) {
             mdx.append(" ");
@@ -702,22 +704,45 @@ public final class MdxGenerator {
         return term + " = " + literal(value);
     }
 
+    /**
+     * An aggregation of a column over the rows of its table: the members of the key attribute that exist with the
+     * context, each with the column's value, read from the member itself, from its ancestor at the column's level, or
+     * from the member of the column's hierarchy that shares a row of the dimension with it.
+     */
     private static String aggregate(ColumnAggregate aggregate) {
         ModelColumn column = aggregate.column();
-        String members = "Existing " + column.level() + ".Members";
-        String name = value(column.hierarchy() + ".CurrentMember", column);
-        String number = switch (column.type()) {
-        case INTEGER, DOUBLE, DECIMAL -> name;
-        default -> "IIf(IsNumeric(" + name + "), CDbl(" + name + "), NULL)";
-        };
+        ModelColumn rows = aggregate.rows();
+        String members = "Existing " + rows.level() + ".Members";
+        String row = rows.hierarchy() + ".CurrentMember";
+        String member = memberOfRow(column, rows, row);
+        String value = typed(member, column);
         return switch (aggregate.aggregation()) {
-        case SUM -> "Sum(" + members + ", " + number + ")";
-        case AVERAGE -> "Avg(" + members + ", " + number + ")";
-        case MIN -> "Min(" + members + ", " + number + ")";
-        case MAX -> "Max(" + members + ", " + number + ")";
-        // the names of members are never BLANK; nothing to count is BLANK, as in DAX
-        case COUNT, COUNTA, DISTINCTCOUNT -> "IIf(Count(" + members + ") = 0, NULL, Count(" + members + "))";
+        case SUM -> "Sum(" + members + ", " + value + ")";
+        case AVERAGE -> "Avg(" + members + ", " + value + ")";
+        case MIN -> "Min(" + members + ", " + value + ")";
+        case MAX -> "Max(" + members + ", " + value + ")";
+        // a row whose value is BLANK is not counted; nothing to count is BLANK, as in DAX
+        case COUNT, COUNTA -> "Sum(" + members + ", IIf(IsEmpty(" + value + "), NULL, 1))";
+        // the values the rows show, of the members the rows reach: BLANK is the value of a member of its own
+        case DISTINCTCOUNT -> "IIf(Count(" + members + ") = 0, NULL, Count(Generate(" + members + ", {" + member
+                + "})))";
+        case ROWS -> "IIf(Count(" + members + ") = 0, NULL, Count(" + members + "))";
         };
+    }
+
+    /** @return the member of the column's level a row of the table, its key member {@code row}, shows */
+    private static String memberOfRow(ModelColumn column, ModelColumn rows, String row) {
+        if (!column.hierarchy().equals(rows.hierarchy())) {
+            // another hierarchy of the dimension: its member that shares a row with the key member
+            return "Exists(" + column.level() + ".Members, {" + row + "}).Item(0)";
+        }
+        return column.depth() == rows.depth() ? row : "Ancestor(" + row + ", " + column.level() + ")";
+    }
+
+    /** @return the value of the column of a member, a property in its own type */
+    private static String typed(String member, ModelColumn column) {
+        return column.property().map(p -> member + ".Properties(" + literal(p) + ", TYPED)")
+                .orElse(member + ".Name");
     }
 
     /** @return an operand of a comparison; text compared with a column in upper case, as the column is */

@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 import org.eclipse.daanse.dax.engine.api.DaxType;
 
@@ -80,8 +81,14 @@ public record MdxQuery(String text, List<ValueSource> sources, boolean rows) {
          * The value of a cell.
          *
          * @param column the index of the position of the columns axis
+         * @param type   the type the value is given in, as a count is whole; empty for the cube's
          */
-        record CellValue(int column) implements ValueSource {
+        record CellValue(int column, Optional<DaxType> type) implements ValueSource {
+
+            /** A value of a cell as the cube gives it. */
+            public CellValue(int column) {
+                this(column, Optional.empty());
+            }
         }
     }
 }

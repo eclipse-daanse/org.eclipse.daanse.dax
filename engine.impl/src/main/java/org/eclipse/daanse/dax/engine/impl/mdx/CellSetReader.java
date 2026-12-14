@@ -19,6 +19,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 
 import org.eclipse.daanse.dax.engine.api.DaxExecutionException;
 import org.eclipse.daanse.dax.engine.api.DaxType;
@@ -47,7 +48,8 @@ public final class CellSetReader {
             List<Object> row = new ArrayList<>();
             boolean blank = true;
             for (ValueSource source : query.sources()) {
-                Object value = cellValue(cellSet.getCell(List.of(((ValueSource.CellValue) source).column())));
+                ValueSource.CellValue cell = (ValueSource.CellValue) source;
+                Object value = cellValue(cellSet.getCell(List.of(cell.column())), cell.type());
                 blank &= value == null;
                 row.add(value);
             }
@@ -67,7 +69,7 @@ public final class CellSetReader {
                     propertyValue(members.get(property.member()), property.depth(), property.property(),
                             property.type());
                 case ValueSource.GroupValue group -> group.values().get(members.get(group.member()).getName());
-                case ValueSource.CellValue cell -> cellValue(cellSet.getCell(List.of(cell.column(), r)));
+                case ValueSource.CellValue cell -> cellValue(cellSet.getCell(List.of(cell.column(), r)), cell.type());
                 });
             }
             rows.add(row);
@@ -107,11 +109,16 @@ public final class CellSetReader {
         return ancestor == null || ancestor.getLevel().getDepth() != depth ? null : ancestor;
     }
 
-    private static Object cellValue(Cell cell) throws DaxExecutionException {
+    private static Object cellValue(Cell cell, Optional<DaxType> type) throws DaxExecutionException {
         if (cell.isError()) {
             throw new DaxExecutionException("a cell holds an error: " + cell.getValue());
         }
-        return cell.isNull() ? null : normalize(cell.getValue());
+        Object value = cell.isNull() ? null : normalize(cell.getValue());
+        return switch (type.orElse(null)) {
+        case INTEGER -> value instanceof Number number ? (Object) number.longValue() : value;
+        case DOUBLE -> value instanceof Number number ? (Object) number.doubleValue() : value;
+        case null, default -> value;
+        };
     }
 
     /** @return the value as one of the Java types of DAX values */

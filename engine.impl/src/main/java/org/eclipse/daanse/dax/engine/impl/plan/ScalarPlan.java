@@ -87,12 +87,15 @@ public sealed interface ScalarPlan {
 
     /** An aggregation of the values of a column, as DAX's {@code SUM(column)}. */
     enum Aggregation {
-        SUM, AVERAGE, MIN, MAX, COUNT, COUNTA, DISTINCTCOUNT;
+        SUM, AVERAGE, MIN, MAX, COUNT, COUNTA, DISTINCTCOUNT,
+        /** The count of the rows, as of COUNTROWS of a table; no function of a column. */
+        ROWS;
 
         /** @return the aggregation the DAX function computes; empty if it is none */
         public static Optional<Aggregation> of(String function) {
             try {
-                return Optional.of(valueOf(function.toUpperCase(Locale.ROOT)));
+                Aggregation aggregation = valueOf(function.toUpperCase(Locale.ROOT));
+                return aggregation == ROWS ? Optional.empty() : Optional.of(aggregation);
             } catch (IllegalArgumentException e) {
                 return Optional.empty();
             }
@@ -100,15 +103,34 @@ public sealed interface ScalarPlan {
     }
 
     /**
-     * An aggregation of a column, as the cube computes it for the row: of the
-     * names of the members of the column's level that exist with the filters
-     * and the row's members.
+     * An aggregation of a column over the rows of its table, as the cube computes it for the row: the members of the
+     * table's key attribute that exist with the filters and the row's members, each with the column's value.
+     *
+     * @param rows the column whose members are the rows of the table
      */
-    record ColumnAggregate(Aggregation aggregation, ModelColumn column) implements ScalarPlan {
+    record ColumnAggregate(Aggregation aggregation, ModelColumn column, ModelColumn rows) implements ScalarPlan {
 
         public ColumnAggregate {
             Objects.requireNonNull(aggregation, "aggregation");
             Objects.requireNonNull(column, "column");
+            Objects.requireNonNull(rows, "rows");
+        }
+
+        /** An aggregation over the members of the column's own level. */
+        public ColumnAggregate(Aggregation aggregation, ModelColumn column) {
+            this(aggregation, column, column);
+        }
+
+        /** @return the type of the result: a count is whole, an average a double, else the column's number type */
+        public DaxType type() {
+            return switch (aggregation) {
+            case COUNT, COUNTA, DISTINCTCOUNT, ROWS -> DaxType.INTEGER;
+            case AVERAGE -> DaxType.DOUBLE;
+            case SUM, MIN, MAX -> switch (column.type()) {
+            case INTEGER, DOUBLE, DECIMAL, DATETIME -> column.type();
+            default -> DaxType.DOUBLE;
+            };
+            };
         }
 
         @Override

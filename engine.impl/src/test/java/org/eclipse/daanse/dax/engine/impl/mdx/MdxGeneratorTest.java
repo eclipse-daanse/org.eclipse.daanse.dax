@@ -172,8 +172,11 @@ class MdxGeneratorTest {
     }
 
     private static String mdx(String dax) throws Exception {
-        QueryPlan plan = new Binder(TestModel.model(), Map.of())
-                .bind(Parsers.DAX.newParser(dax).parseDaxStatement());
+        return mdx(dax, TestModel.model());
+    }
+
+    private static String mdx(String dax, TabularModel model) throws Exception {
+        QueryPlan plan = new Binder(model, Map.of()).bind(Parsers.DAX.newParser(dax).parseDaxStatement());
         return MdxGenerator.summarize("[C]", (Summarize) plan.evaluates().get(0).table()).text();
     }
 
@@ -275,16 +278,15 @@ class MdxGeneratorTest {
         assertThat(MdxNames.quote("a]b")).isEqualTo("[a]]b]");
     }
 
+    /** Text is not summed: SUM of a column of names is refused, as Analysis Services refuses it. */
     @Test
-    void rowOfCalculateSumOfColumn() throws Exception {
-        assertThat(mdx("EVALUATE ROW(\"S\", CALCULATE(SUM('Product'[Category])))"))
-                .isEqualTo("WITH MEMBER [Measures].[DAX S] AS Sum(Existing [Product].[Category].Members, "
-                        + "IIf(IsNumeric([Product].CurrentMember.Name), CDbl([Product].CurrentMember.Name), NULL)) "
-                        + "SELECT {[Measures].[DAX S]} ON COLUMNS FROM [C]");
+    void aSumOfTextIsRefused() {
+        assertThatThrownBy(() -> mdx("EVALUATE ROW(\"S\", CALCULATE(SUM('Product'[Category])))"))
+                .isInstanceOf(DaxSemanticException.class).hasMessageStartingWith("The function SUM takes an argument");
     }
 
     @Test
-    void countRowsOfTableByGroupsCountsTheMembersOfItsDeepestLevel() throws Exception {
+    void countRowsOfTableByGroupsCountsTheMembersOfItsKeyAttribute() throws Exception {
         QueryPlan plan = new Binder(TestModel.model(), Map.of()).bind(Parsers.DAX.newParser("""
                 EVALUATE TOPN(101, ADDCOLUMNS(KEEPFILTERS(VALUES('Product'[Category])),
                     "M0", CALCULATE(COUNTROWS('Product'))), 'Product'[Category], 1)
@@ -296,12 +298,58 @@ class MdxGeneratorTest {
                 + "SELECT {[Measures].[DAX M0]} ON COLUMNS, [Product].[Category].Members ON ROWS FROM [C]");
     }
 
+    /** The distinct members of a column above the key, of those the rows reach. */
     @Test
     void distinctCountOfColumnByGroups() throws Exception {
-        assertThat(mdx("EVALUATE SUMMARIZECOLUMNS('Date'[Year], \"N\", DISTINCTCOUNT('Product'[Subcategory]))"))
+        assertThat(mdx("EVALUATE SUMMARIZECOLUMNS('Date'[Year], \"N\", DISTINCTCOUNT('Product'[Category]))"))
                 .isEqualTo("WITH MEMBER [Measures].[DAX N] AS IIf(Count(Existing [Product].[Subcategory].Members) = 0, "
-                        + "NULL, Count(Existing [Product].[Subcategory].Members)) "
+                        + "NULL, Count(Generate(Existing [Product].[Subcategory].Members, "
+                        + "{Ancestor([Product].CurrentMember, [Product].[Category])}))) "
                         + "SELECT {[Measures].[DAX N]} ON COLUMNS, NON EMPTY [Date].[Year].Members ON ROWS FROM [C]");
+    }
+
+    /** A column is counted over the rows, the members of the key, each with its value: BLANK is not counted. */
+    @Test
+    void aColumnIsCountedOverTheRowsOfItsTable() throws Exception {
+        assertThat(mdx("EVALUATE ROW(\"N\", COUNTA('Product'[Category]))"))
+                .isEqualTo("WITH MEMBER [Measures].[DAX N] AS Sum(Existing [Product].[Subcategory].Members, "
+                        + "IIf(IsEmpty(Ancestor([Product].CurrentMember, [Product].[Category]).Name), NULL, 1)) "
+                        + "SELECT {[Measures].[DAX N]} ON COLUMNS FROM [C]");
+    }
+
+    /** A column of another hierarchy of the dimension is read from its member that shares a row with the key. */
+    @Test
+    void aColumnOfAnotherHierarchyIsReadThroughTheRowsOfTheDimension() throws Exception {
+        assertThat(mdx("EVALUATE ROW(\"N\", DISTINCTCOUNT('Store'[Type]))", stores()))
+                .isEqualTo("WITH MEMBER [Measures].[DAX N] AS IIf(Count(Existing [Store].[City].Members) = 0, NULL, "
+                        + "Count(Generate(Existing [Store].[City].Members, "
+                        + "{Exists([Store Type].[Type].Members, {[Store].CurrentMember}).Item(0)}))) "
+                        + "SELECT {[Measures].[DAX N]} ON COLUMNS FROM [C]");
+    }
+
+    /** A property is aggregated in its own type over the rows. */
+    @Test
+    void aPropertyIsSummedTypedOverTheRows() throws Exception {
+        assertThat(mdx("EVALUATE ROW(\"N\", SUM('Store'[City.Size]))", stores()))
+                .isEqualTo("WITH MEMBER [Measures].[DAX N] AS Sum(Existing [Store].[City].Members, "
+                        + "[Store].CurrentMember.Properties(\"Size\", TYPED)) SELECT {[Measures].[DAX N]} ON COLUMNS FROM [C]");
+    }
+
+    /** MDX counts distinct members: distinct values no member stands for are not counted yet. */
+    @Test
+    void aDistinctCountOfAPropertyIsNotSupportedYet() {
+        assertThatThrownBy(() -> mdx("EVALUATE ROW(\"N\", DISTINCTCOUNT('Store'[City.Size]))", stores()))
+                .isInstanceOf(DaxSemanticException.class).hasMessageContaining("is not supported yet");
+    }
+
+    /** Stores by city, with a size, and by type in a hierarchy of its own; the rows are the cities. */
+    private static TabularModel stores() {
+        ModelColumn city = new ModelColumn("Store", "City", "[Store]", "[Store].[City]", 1, DaxType.STRING);
+        ModelColumn size = new ModelColumn("Store", "City.Size", "[Store]", "[Store].[City]", 1, DaxType.INTEGER,
+                Optional.of("Size"));
+        ModelColumn type = new ModelColumn("Store", "Type", "[Store Type]", "[Store Type].[Type]", 1, DaxType.STRING);
+        return new TabularModel("[C]", List.of(new ModelTable("Store", List.of(city, size, type), List.of("City"))),
+                List.of());
     }
 
     @Test

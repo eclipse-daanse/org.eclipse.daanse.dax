@@ -34,7 +34,6 @@ import org.eclipse.daanse.dax.engine.api.DaxExecutionException;
 import org.eclipse.daanse.dax.engine.api.DaxSemanticException;
 import org.eclipse.daanse.dax.engine.api.DaxType;
 import org.eclipse.daanse.dax.engine.impl.model.ModelColumn;
-import org.eclipse.daanse.olap.api.tabular.ColumnKind;
 import org.eclipse.daanse.dax.engine.impl.model.ModelMeasure;
 import org.eclipse.daanse.dax.engine.impl.model.ModelTable;
 import org.eclipse.daanse.dax.engine.impl.model.TabularModel;
@@ -1765,7 +1764,7 @@ public final class Binder {
         case Not not -> DaxType.BOOLEAN;
         case IsBlank isBlank -> DaxType.BOOLEAN;
         case Currency currency -> DaxType.DECIMAL;
-        case ColumnAggregate aggregate -> DaxType.VARIANT;
+        case ColumnAggregate aggregate -> aggregate.type();
         };
     }
 
@@ -1912,22 +1911,9 @@ public final class Binder {
     }
 
     private TablePlan summarize(List<ModelColumn> groupBy, List<NamedMeasure> measures) throws DaxSemanticException {
-        Set<ModelColumn> distinct = new LinkedHashSet<>(groupBy);
-        if (measures.isEmpty()) {
-            // Without measures nothing tells which combinations of two hierarchies of one
-            // table exist, and the cross product would invent rows.
-            Map<String, Set<String>> hierarchiesByTable = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-            for (ModelColumn column : distinct) {
-                hierarchiesByTable.computeIfAbsent(column.table(), t -> new LinkedHashSet<>()).add(column.hierarchy());
-            }
-            for (Map.Entry<String, Set<String>> entry : hierarchiesByTable.entrySet()) {
-                if (entry.getValue().size() > 1) {
-                    throw notSupported("columns of several hierarchies of the table '" + entry.getKey()
-                            + "' without a measure");
-                }
-            }
-        }
-        return new Summarize(List.copyOf(distinct), measures);
+        // the combinations of two hierarchies of one table are those the rows of its dimension carry: the cube
+        // narrows a crossjoin of them to the pairs a row holds (auto-exists)
+        return new Summarize(List.copyOf(new LinkedHashSet<>(groupBy)), measures);
     }
 
     private static TablePlan constantTable(List<String> names, List<List<Object>> rows) {
@@ -2133,12 +2119,30 @@ public final class Binder {
         if (row == null) {
             throw notSupported("the function " + function + where(row));
         }
-        return new ColumnAggregate(Aggregation.of(function).orElseThrow(), column(identifier));
+        Aggregation aggregation = Aggregation.of(function).orElseThrow();
+        ModelColumn column = column(identifier);
+        if (column.type() == DaxType.STRING && (aggregation == Aggregation.SUM || aggregation == Aggregation.AVERAGE
+                || aggregation == Aggregation.MIN || aggregation == Aggregation.MAX)) {
+            throw new DaxSemanticException("The function " + function + " takes an argument that evaluates to numbers"
+                    + " or dates and cannot work with values of type String.", 3241803832L);
+        }
+        if (aggregation == Aggregation.DISTINCTCOUNT && !column.ofTheMember()) {
+            // MDX counts distinct members, not distinct values that no member stands for
+            throw notSupported("DISTINCTCOUNT of a value or property column");
+        }
+        return new ColumnAggregate(aggregation, column, rowsOf(column.table()));
+    }
+
+    /** @return the column whose members are the rows of the table */
+    private ModelColumn rowsOf(String name) throws DaxSemanticException {
+        ModelTable table = model.table(name)
+                .orElseThrow(() -> new DaxSemanticException("the table '" + name + "' does not exist"));
+        return table.rows().orElseThrow(() -> new DaxSemanticException("the table '" + name + "' has no rows"));
     }
 
     /**
      * @return {@code COUNTROWS} of a table: the count of the members of its
-     *         deepest level, one for each row, as the cube computes it for the row
+     *         key attribute, one for each row, as the cube computes it for the row
      */
     private ScalarPlan countRows(FunctionCall call, List<DaxColumn> row) throws DaxSemanticException {
         String name = switch (onlyArgument(call, "COUNTROWS takes one table")) {
@@ -2149,12 +2153,8 @@ public final class Binder {
         if (row == null) {
             throw notSupported("the function COUNTROWS" + where(row));
         }
-        ModelTable table = model.table(name)
-                .orElseThrow(() -> new DaxSemanticException("the table '" + name + "' does not exist"));
-        ModelColumn deepest = table.columns().stream().filter(c -> c.kind() == ColumnKind.NAME)
-                .reduce((a, b) -> b.depth() > a.depth() ? b : a)
-                .orElseThrow(() -> new DaxSemanticException("the table '" + name + "' has no levels to count"));
-        return new ColumnAggregate(Aggregation.COUNTA, deepest);
+        ModelColumn rows = rowsOf(name);
+        return new ColumnAggregate(Aggregation.ROWS, rows, rows);
     }
 
     private ScalarPlan in(BooleanExpression in, List<DaxColumn> row) throws DaxSemanticException {

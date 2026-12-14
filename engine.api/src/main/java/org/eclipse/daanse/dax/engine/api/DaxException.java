@@ -12,6 +12,8 @@
  */
 package org.eclipse.daanse.dax.engine.api;
 
+import java.util.OptionalLong;
+
 /**
  * Failure of a DAX query. The subclass tells what went wrong, so a caller can
  * map it, e.g. to an XMLA error code.
@@ -21,11 +23,27 @@ public abstract sealed class DaxException extends Exception
 
     private static final long serialVersionUID = 1L;
 
+    private final long code;
+
     protected DaxException(String message) {
-        super(message);
+        this(message, 0L);
     }
 
     protected DaxException(String message, Throwable cause) {
         super(message, cause);
+        this.code = 0L;
+    }
+
+    /**
+     * @param code the number Analysis Services gives the same failure, e.g. {@code 3241803832}; 0 for none
+     */
+    protected DaxException(String message, long code) {
+        super(message);
+        this.code = code;
+    }
+
+    /** @return the number Analysis Services gives the same failure, as XMLA's ErrorCode; empty where none is known */
+    public OptionalLong code() {
+        return code == 0L ? OptionalLong.empty() : OptionalLong.of(code);
     }
 }

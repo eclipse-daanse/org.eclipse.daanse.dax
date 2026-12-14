@@ -103,6 +103,13 @@ class BinderTest {
                 .orElseThrow(), model.table("Start").orElseThrow().column("Pier").orElseThrow()), List.of()));
     }
 
+    /** The rows of a table of two hierarchies are the pairs its dimension's rows carry, as the cube narrows them. */
+    @Test
+    void aTableOfTwoHierarchiesIsGroupedByBoth() throws Exception {
+        assertThat(single("EVALUATE 'Store'")).isEqualTo(new Summarize(List.of(TestModel.CITY, TestModel.STORE_TYPE),
+                List.of()));
+    }
+
     @Test
     void theTableOfAGroupHasNoColumnsToGive() {
         assertThatExceptionOfType(DaxSemanticException.class)
@@ -617,7 +624,6 @@ class BinderTest {
             "EVALUATE {'Product'[Category]}|an expression of kind Identifier where a constant is expected is not supported yet", //
             "EVALUATE DISTINCT('Product', 'Date')|DISTINCT takes one column or table", //
             "EVALUATE DISTINCT('Product'[Color])|the column 'Product'[Color] does not exist", //
-            "EVALUATE DISTINCT('Store')|columns of several hierarchies of the table 'Store' without a measure is not supported yet", //
             "EVALUATE VALUES()|VALUES takes one column or table name", //
             "EVALUATE VALUES('Product'[Color])|the column 'Product'[Color] does not exist", //
             "EVALUATE VALUES('Nope')|the table 'Nope' does not exist", //
@@ -682,7 +688,6 @@ class BinderTest {
             "EVALUATE {ISBLANK()}|ISBLANK takes one value", //
             "EVALUATE {ISBLANK(@missing)}|the parameter @missing has no value", //
             "EVALUATE {NOT(\"x\")}|NOT cannot convert the value 'x' of type STRING to TRUE/FALSE", //
-            "EVALUATE 'Store'|columns of several hierarchies of the table 'Store' without a measure is not supported yet", //
             "EVALUATE ROW(\"a\", 1, \"b\", [Sales Amount])|ROW mixing measures and other expressions is not supported yet" })
     void reportsWhatDoesNotFit(String dax, String message) {
         assertThatThrownBy(() -> bind(dax)).isInstanceOf(DaxSemanticException.class).hasMessage(message);

@@ -37,6 +37,13 @@ class DaxExceptionTest {
     }
 
     @Test
+    void aFailureCarriesTheNumberAnalysisServicesGivesIt() {
+        assertThat(new DaxSemanticException("SUM of text", 3241803832L).code()).hasValue(3241803832L);
+        assertThat(new DaxSemanticException("no number").code()).isEmpty();
+        assertThat(new DaxSyntaxException("no number", new IllegalStateException()).code()).isEmpty();
+    }
+
+    @Test
     void columnRequiresParts() {
         assertThatNullPointerException().isThrownBy(() -> new DaxColumn(null, Optional.empty(), DaxType.STRING));
         assertThatNullPointerException().isThrownBy(() -> new DaxColumn("[x]", null, DaxType.STRING));
