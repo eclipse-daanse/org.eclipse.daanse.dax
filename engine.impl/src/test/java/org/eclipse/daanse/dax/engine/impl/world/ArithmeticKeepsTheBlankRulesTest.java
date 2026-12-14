@@ -83,6 +83,14 @@ class ArithmeticKeepsTheBlankRulesTest {
                 """)).containsExactly(Arrays.asList(null, 1L, 3L, -3L, null, null, "Burg"));
     }
 
+    /** As DAX's logical operators take it, BLANK is FALSE: BLANK || BLANK is FALSE, not BLANK. */
+    @Test
+    void blankIsFalseInLogic() throws Exception {
+        assertThat(rows("""
+                EVALUATE ROW("or", BLANK() || BLANK(), "and", BLANK() && TRUE(), "not", NOT(BLANK()))
+                """)).containsExactly(List.of(false, false, true));
+    }
+
     @Test
     void dividingByZeroIsInfiniteUnlessByDivide() throws Exception {
         assertThat(rows("""
