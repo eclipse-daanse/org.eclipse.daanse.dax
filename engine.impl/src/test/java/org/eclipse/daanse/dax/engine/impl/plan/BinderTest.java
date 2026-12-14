@@ -729,6 +729,15 @@ class BinderTest {
         assertThat(decimal.rows()).as("a signed decimal").containsExactly(List.of(-2.5));
     }
 
+    /** A column of BLANK alone is typed as Analysis Services types it: a whole number, unless its expression is text. */
+    @Test
+    void aColumnOfBlankAloneIsWhole() throws Exception {
+        assertThat(single("EVALUATE ROW(\"d\", BLANK(), \"t\", BLANK() & BLANK(), \"s\", BLANK() * 2)").columns())
+                .extracting(DaxColumn::type).containsExactly(DaxType.INTEGER, DaxType.STRING, DaxType.INTEGER);
+        assertThat(single("EVALUATE {BLANK()}").columns()).extracting(DaxColumn::type)
+                .containsExactly(DaxType.INTEGER);
+    }
+
     @Test
     void severalHierarchiesOfATableWithAMeasure() throws Exception {
         assertThat(single("EVALUATE SUMMARIZECOLUMNS('Store'[City], 'Store'[Type], \"S\", [Sales Amount])"))

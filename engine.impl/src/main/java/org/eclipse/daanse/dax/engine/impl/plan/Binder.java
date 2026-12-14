@@ -2159,7 +2159,10 @@ public final class Binder {
                 }
             }
             DaxType type;
-            if (types.size() == 1) {
+            if (types.isEmpty()) {
+                // BLANK alone: a whole number, as Analysis Services types it
+                type = DaxType.INTEGER;
+            } else if (types.size() == 1) {
                 type = types.iterator().next();
             } else if (types.equals(EnumSet.of(DaxType.INTEGER, DaxType.DOUBLE))) {
                 type = DaxType.DOUBLE;
