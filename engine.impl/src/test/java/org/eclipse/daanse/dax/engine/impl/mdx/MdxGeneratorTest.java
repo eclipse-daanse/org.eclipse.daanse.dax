@@ -365,12 +365,15 @@ class MdxGeneratorTest {
                         + "SELECT {[Measures].[DAX N]} ON COLUMNS FROM [C]");
     }
 
-    /** The columns of two hierarchies of a table are paired by the key members, not by auto-exists. */
+    /**
+     * The columns of two hierarchies of a table are paired by the key members, not by auto-exists: each row one tuple
+     * of the key member and the member it shares a row with, no cross join evaluated per row.
+     */
     @Test
     void theHierarchiesOfATableArePairedByItsKeyMembers() throws Exception {
         assertThat(mdx("EVALUATE 'Store'", stores())).isEqualTo("SELECT {} ON COLUMNS, "
-                + "Generate([Store].[City].Members, CrossJoin({[Store].CurrentMember}, "
-                + "Exists([Store Type].[Type].Members, {[Store].CurrentMember}))) ON ROWS FROM [C]");
+                + "Generate([Store].[City].Members, {([Store].CurrentMember, "
+                + "Exists([Store Type].[Type].Members, {[Store].CurrentMember}).Item(0))}) ON ROWS FROM [C]");
     }
 
     /** A property is aggregated in its own type over the rows. */

@@ -707,8 +707,9 @@ public final class MdxGenerator {
 
     /**
      * @param columns the deepest columns of each hierarchy of one table grouped by
-     * @return their members as the rows of the table pair them: the members the key members stand with, one row
-     *         each, so that no cross join of hierarchies of a dimension needs auto-exists to narrow it
+     * @return their members as the rows of the table pair them: for each key member one tuple of the members it
+     *         stands with, the one member of each other hierarchy its row carries, so that no cross join of
+     *         hierarchies of a dimension needs auto-exists to narrow it and none is evaluated per row
      */
     private static String rowsOf(List<ModelColumn> columns, Map<String, String> groups) {
         Optional<ModelColumn> rows = columns.stream().map(ModelColumn::rows).flatMap(Optional::stream).findFirst();
@@ -722,19 +723,17 @@ public final class MdxGenerator {
         }
         ModelColumn key = rows.get();
         String row = key.hierarchy() + ".CurrentMember";
-        String tuple = null;
+        List<String> members = new ArrayList<>(columns.size());
         for (ModelColumn column : columns) {
-            String members;
             if (!column.hierarchy().equals(key.hierarchy())) {
-                members = "Exists(" + column.members() + ", {" + row + "})";
+                members.add("Exists(" + column.members() + ", {" + row + "}).Item(0)");
             } else if (column.depth() == key.depth()) {
-                members = "{" + row + "}";
+                members.add(row);
             } else {
-                members = "{Ancestor(" + row + ", " + column.level() + ")}";
+                members.add("Ancestor(" + row + ", " + column.level() + ")");
             }
-            tuple = tuple == null ? members : "CrossJoin(" + tuple + ", " + members + ")";
         }
-        return "Generate(" + key.members() + ", " + tuple + ")";
+        return "Generate(" + key.members() + ", {(" + String.join(", ", members) + ")})";
     }
 
     private static String conditionAndTop(String set, Summarize summarize, StringBuilder mdx) {
