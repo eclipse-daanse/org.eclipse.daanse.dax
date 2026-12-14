@@ -119,7 +119,7 @@ class TopNKeepsTiesAndBlankRowsTest {
     }
 
     @Test
-    void insideGenerateOverAnotherDimensionTheCubeKeepsTiesAndBlankRows() throws Exception {
+    void insideGenerateOverAnotherDimensionTheTiesAndBlankRowsOfEachOuterRowAreKept() throws Exception {
         assertThat(dax.ask(LAKES.connection(), """
                 EVALUATE GENERATE(VALUES('Season'[Season]), TOPN(3, VALUES('Lake'[Lake]), [Boats]))
                 ORDER BY 'Season'[Season], 'Lake'[Lake]

@@ -329,12 +329,12 @@ class OlapDaxEngineTest {
     @Test
     void topNByMeasureRunsTopCount() throws Exception {
         CellSet cellSet = cellSet(List.of(List.of(member("Bikes", category, null))), new Object[0][0]);
-        String set = "[Product].[ProductHierarchy].[Category].Members";
-        String nonEmpty = "NonEmpty(" + set + ", {[Measures].[Sales Amount]})";
-        when(olapStatement.executeQuery("SELECT {} ON COLUMNS, Union(Head(" + set + ", IIf(Count(" + nonEmpty
-                + ") < 1, Count(" + set + "), 0)), Filter(" + nonEmpty + ", [Measures].[Sales Amount] >= Cache(Min("
-                + "TopCount(" + nonEmpty + ", 1, [Measures].[Sales Amount]), [Measures].[Sales Amount])))) ON ROWS "
-                + "FROM [Sales]")).thenReturn(cellSet);
+        String measure = "[Measures].[Sales Amount]";
+        when(olapStatement.executeQuery("WITH SET [DAX top 1] AS [Product].[ProductHierarchy].[Category].Members "
+                + "SET [DAX top 1 values] AS NonEmpty([DAX top 1], {" + measure + "}) SET [DAX top 1 last] AS "
+                + "Tail(TopCount([DAX top 1 values], 1, " + measure + "), 1) SELECT {} ON COLUMNS, Union(Head("
+                + "[DAX top 1], IIf(Count([DAX top 1 values]) < 1, Count([DAX top 1]), 0)), Filter([DAX top 1 values], "
+                + measure + " >= Min([DAX top 1 last], " + measure + "))) ON ROWS FROM [Sales]")).thenReturn(cellSet);
         try (DaxQueryStatement statement = engine.createStatement(connection, Map.of());
                 DaxResult result = statement.execute("EVALUATE TOPN(1, VALUES('Product'[Category]), [Sales Amount])")) {
             assertThat(rows(result.nextTable())).containsExactly(List.of("Bikes"));

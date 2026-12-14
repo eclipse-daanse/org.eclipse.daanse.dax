@@ -903,9 +903,8 @@ public final class Binder {
     private static TablePlan perRow(TablePlan outer, TablePlan inner) throws DaxSemanticException {
         int width = outer.columns().size();
         return switch (inner) {
-        // the members of an inner level of an outer hierarchy depend on the outer row, which MDX Filter changes
-        case Summarize summarize when summarize.top().isPresent() && sharesHierarchies(outer, summarize) ->
-            perRow(outer, onRows(summarize));
+        // the first groups the cube keeps are computed once for the query, not for each outer row
+        case Summarize summarize when summarize.top().isPresent() -> perRow(outer, onRows(summarize));
         case Summarize summarize when summarize.filters().isEmpty() -> new Generate(outer, summarize);
         case TopN topN -> {
             List<Integer> shown = new ArrayList<>(TopN.all(width));
@@ -933,13 +932,6 @@ public final class Binder {
                 + "e.g. VALUES, TOPN or FILTER by a measure, SUMMARIZE, SUMMARIZECOLUMNS without filter tables or ROW,"
                 + " or TOPN, FILTER or ADDCOLUMNS of one");
         };
-    }
-
-    /** @return whether the grouping groups by a hierarchy of the outer table */
-    private static boolean sharesHierarchies(TablePlan outer, Summarize inner) {
-        Set<String> hierarchies = new HashSet<>();
-        Summarize.filterColumns(outer).forEach(c -> hierarchies.add(c.hierarchy()));
-        return inner.groupBy().stream().anyMatch(c -> hierarchies.contains(c.hierarchy()));
     }
 
     /** @return the first groups of a grouping by a measure, chosen on its rows: the measure a hidden column */

@@ -24,6 +24,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.eclipse.daanse.dax.engine.api.DaxType;
 import org.eclipse.daanse.dax.engine.impl.mdx.MdxQuery.ValueSource;
@@ -137,14 +139,17 @@ public final class MdxGenerator {
         Measures measures = measures(summarize, mdx, sources, !groups.isEmpty());
         String keeping = measures.keeping();
 
-        mdx.append("SELECT ").append(measures.all()).append(" ON COLUMNS");
         boolean rows = !deepest.isEmpty();
+        String set = null;
         if (rows) {
-            String set = set(summarize, groupSets);
+            set = set(summarize, groupSets);
             for (TablePlan filter : kept) {
-                set = "Exists(" + set + ", " + filterSet(filter) + ")";
+                set = "Exists(" + set + ", " + filterSet(filter, mdx) + ")";
             }
-            set = conditionAndTop(set, summarize);
+            set = conditionAndTop(set, summarize, mdx);
+        }
+        mdx.append(mdx.isEmpty() ? "" : " ").append("SELECT ").append(measures.all()).append(" ON COLUMNS");
+        if (rows) {
             mdx.append(", ");
             if (!summarize.measures().isEmpty() && !summarize.added().isEmpty()) {
                 // NON EMPTY of the axis would count the added measures too
@@ -203,7 +208,7 @@ public final class MdxGenerator {
         boolean byMeasures = alone && sliced.size() > 1
                 && sliced.values().stream().anyMatch(f -> f.stream().anyMatch(MdxGenerator::byMeasures));
         for (Map.Entry<List<String>, List<TablePlan>> filters : sliced.entrySet()) {
-            String set = intersection(filters.getValue());
+            String set = intersection(filters.getValue(), mdx);
             // the tuples of several hierarchies are one member of the first
             // whose current member is taken, the others left at their default
             Optional<String> hierarchy = filters.getKey().stream()
@@ -269,7 +274,7 @@ public final class MdxGenerator {
             }
             String members = "Descendants(" + grouped.getKey() + ".CurrentMember, " + level.level() + ")";
             for (TablePlan filter : filters) {
-                members = "Exists(" + members + ", " + filterSet(filter) + ")";
+                members = "Exists(" + members + ", " + filterSet(filter, mdx) + ")";
             }
             scope.add(members);
             hierarchies++;
@@ -297,12 +302,12 @@ public final class MdxGenerator {
      * @return the members of the deepest level of them all keep: of each, those
      *         related to members of all others
      */
-    private static String intersection(List<TablePlan> filters) {
+    private static String intersection(List<TablePlan> filters, StringBuilder mdx) {
         List<TablePlan> deepestFirst = new ArrayList<>(filters);
         deepestFirst.sort((a, b) -> Integer.compare(depth(b), depth(a)));
-        String set = filterSet(deepestFirst.getFirst());
+        String set = filterSet(deepestFirst.getFirst(), mdx);
         for (TablePlan filter : deepestFirst.subList(1, deepestFirst.size())) {
-            set = "Exists(" + set + ", " + filterSet(filter) + ")";
+            set = "Exists(" + set + ", " + filterSet(filter, mdx) + ")";
         }
         return set;
     }
@@ -350,9 +355,9 @@ public final class MdxGenerator {
             }
             String members = "Filter(" + level + ".Members, " + condition + ")";
             if (deeper) {
-                members = "Exists(" + intersection(filters) + ", " + members + ")";
+                members = "Exists(" + intersection(filters, mdx) + ", " + members + ")";
             } else if (!filters.isEmpty()) {
-                members = "Exists(" + members + ", " + intersection(filters) + ")";
+                members = "Exists(" + members + ", " + intersection(filters, mdx) + ")";
             }
             mdx.append(mdx.isEmpty() ? "WITH " : " ").append("MEMBER ").append(member).append(" AS Aggregate(")
                     .append(members).append(")");
@@ -372,7 +377,7 @@ public final class MdxGenerator {
 
     /**
      * Appends the {@code WITH} clause of the measures that are no measure of
-     * the cube, with a space after it, and a cell source for each measure.
+     * the cube, and a cell source for each measure.
      *
      * @param overGroups whether they are computed over calculated members of
      *                   groups, which they are computed after
@@ -405,9 +410,6 @@ public final class MdxGenerator {
             } else {
                 sources.add(new ValueSource.CellValue(i));
             }
-        }
-        if (!mdx.isEmpty()) {
-            mdx.append(" ");
         }
         return new Measures(measures.toString(), keeping.toString());
     }
@@ -451,20 +453,21 @@ public final class MdxGenerator {
         String slicer = slicer(sliced, computed, false, mdx);
         Measures measures = measures(inner, mdx, sources, false);
 
-        String set = filterSet(generate.outer());
+        String set = filterSet(generate.outer(), mdx);
         if (!inner.groupBy().isEmpty()) {
             // computed for the members of each outer tuple, of them those with members the filters keep
             String innerSet = innerSet(generate);
             for (TablePlan filter : deeper) {
-                innerSet = "Exists(" + innerSet + ", " + filterSet(filter) + ")";
+                innerSet = "Exists(" + innerSet + ", " + filterSet(filter, mdx) + ")";
             }
-            innerSet = conditionAndTop(innerSet, inner, Summarize.filterColumns(generate));
+            innerSet = conditionAndTop(innerSet, inner, Summarize.filterColumns(generate), mdx);
             if (!inner.measures().isEmpty()) {
                 innerSet = "NonEmpty(" + innerSet + ", " + measures.keeping() + ")";
             }
-            set = generateSet(generate, innerSet, nonEmptyOf(inner));
+            set = generateSet(generate, innerSet, nonEmptyOf(inner), mdx);
         }
-        mdx.append("SELECT ").append(measures.all()).append(" ON COLUMNS, ").append(set).append(" ON ROWS FROM ")
+        mdx.append(mdx.isEmpty() ? "" : " ").append("SELECT ").append(measures.all()).append(" ON COLUMNS, ")
+                .append(set).append(" ON ROWS FROM ")
                 .append(cube);
         if (slicer != null) {
             mdx.append(" WHERE ").append(slicer);
@@ -521,16 +524,17 @@ public final class MdxGenerator {
      * @return MDX {@code Generate} of the outer set, joining each of its tuples
      *         with the inner set
      */
-    private static String generateSet(Generate generate, String innerSet, Optional<String> nonEmpty) {
+    private static String generateSet(Generate generate, String innerSet, Optional<String> nonEmpty,
+            StringBuilder mdx) {
         // the members of a hierarchy the inner set goes deeper in are its own
         List<String> outer = new ArrayList<>(deepest(Summarize.filterColumns(generate.outer())).keySet());
         outer.removeAll(deepest(generate.inner().groupBy()).keySet());
         if (outer.isEmpty()) {
-            return "Generate(" + filterSet(generate.outer(), nonEmpty) + ", " + innerSet + ")";
+            return "Generate(" + filterSet(generate.outer(), nonEmpty, mdx) + ", " + innerSet + ")";
         }
         StringJoiner current = new StringJoiner(", ", outer.size() == 1 ? "{" : "{(", outer.size() == 1 ? "}" : ")}");
         outer.forEach(h -> current.add(h + ".CurrentMember"));
-        return "Generate(" + filterSet(generate.outer(), nonEmpty) + ", CrossJoin(" + current + ", " + innerSet
+        return "Generate(" + filterSet(generate.outer(), nonEmpty, mdx) + ", CrossJoin(" + current + ", " + innerSet
                 + "))";
     }
 
@@ -612,54 +616,82 @@ public final class MdxGenerator {
         return "Generate(" + key.members() + ", " + tuple + ")";
     }
 
-    private static String conditionAndTop(String set, Summarize summarize) {
-        return conditionAndTop(set, summarize, summarize.groupBy());
+    private static String conditionAndTop(String set, Summarize summarize, StringBuilder mdx) {
+        String kept = condition(set, summarize, summarize.groupBy());
+        return summarize.top().isPresent() ? top(kept, summarize.top().get(), mdx) : kept;
     }
 
     /**
      * @param current the columns whose deepest of each hierarchy is the level of
      *                the members of the set
      */
-    private static String conditionAndTop(String set, Summarize summarize, List<ModelColumn> current) {
-        if (summarize.condition().isPresent()) {
-            set = "Filter(" + set + ", " + condition(summarize.condition().get(), summarize.groupBy(), current) + ")";
-        }
+    private static String conditionAndTop(String set, Summarize summarize, List<ModelColumn> current,
+            StringBuilder mdx) {
         if (summarize.top().isPresent()) {
-            set = top(set, summarize.top().get());
+            // the sets of the first groups are computed once for the query, not for each outer tuple
+            throw new IllegalArgumentException("a top of an inner grouping, chosen on the rows instead: " + summarize);
         }
-        return set;
+        return condition(set, summarize, current);
+    }
+
+    private static String condition(String set, Summarize summarize, List<ModelColumn> current) {
+        if (summarize.condition().isEmpty()) {
+            return set;
+        }
+        return "Filter(" + set + ", " + condition(summarize.condition().get(), summarize.groupBy(), current) + ")";
     }
 
     /**
      * The first groups as DAX {@code TOPN} keeps them: those tied with the last too, BLANK the lowest value, so that
      * its groups are kept where they reach the count. Descending: all groups where fewer than the count are not
      * BLANK, else those not BLANK as high as the last of {@code TopCount}. Ascending: the BLANK ones, and where fewer
-     * than the count, those not BLANK as low as the last of {@code BottomCount} of the rest. The set is computed in
-     * the context of each of its tuples again: it must not depend on the current members of its own hierarchies; the
-     * last value is computed once ({@code Cache}).
+     * than the count, those not BLANK as low as the last of {@code BottomCount} of the rest. The groups, those not
+     * BLANK and the last are sets of the query ({@code WITH SET}), computed once in its context: each group is then
+     * compared with one value, so that the cost grows with the groups, not with their square.
      */
-    private static String top(String set, Summarize.Top top) {
+    private static String top(String set, Summarize.Top top, StringBuilder mdx) {
         long count = top.count();
         if (count <= 0) {
             return "Head(" + set + ", 0)";
         }
         String measure = top.measure().uniqueName();
-        String nonEmpty = "NonEmpty(" + set + ", {" + measure + "})";
+        String name = "DAX top " + nextTop(mdx);
+        String all = MdxNames.quote(name);
+        String values = MdxNames.quote(name + " values");
+        String last = MdxNames.quote(name + " last");
+        withSet(mdx, all, set);
+        withSet(mdx, values, "NonEmpty(" + all + ", {" + measure + "})");
         if (!top.ascending()) {
-            return "Union(Head(" + set + ", IIf(Count(" + nonEmpty + ") < " + count + ", Count(" + set + "), 0)), "
-                    + "Filter(" + nonEmpty + ", " + measure + " >= Cache(Min(TopCount(" + nonEmpty + ", " + count
-                    + ", " + measure + "), " + measure + "))))";
+            withSet(mdx, last, "Tail(TopCount(" + values + ", " + count + ", " + measure + "), 1)");
+            return "Union(Head(" + all + ", IIf(Count(" + values + ") < " + count + ", Count(" + all + "), 0)), "
+                    + "Filter(" + values + ", " + measure + " >= Min(" + last + ", " + measure + ")))";
         }
-        String blanks = "(Count(" + set + ") - Count(" + nonEmpty + "))";
-        return "Union(Filter(" + set + ", IsEmpty(" + measure + ")), Head(Filter(" + nonEmpty + ", " + measure
-                + " <= Cache(Max(BottomCount(" + nonEmpty + ", IIf(" + blanks + " < " + count + ", " + count + " - "
-                + blanks + ", 1), " + measure + "), " + measure + "))), IIf(" + blanks + " < " + count + ", Count("
-                + nonEmpty + "), 0)))";
+        String blank = MdxNames.quote(name + " blank");
+        withSet(mdx, blank, "Filter(" + all + ", IsEmpty(" + measure + "))");
+        String fewer = "Count(" + blank + ") < " + count;
+        withSet(mdx, last, "Tail(BottomCount(" + values + ", IIf(" + fewer + ", " + count + " - Count(" + blank
+                + "), 1), " + measure + "), 1)");
+        return "Union(" + blank + ", Head(Filter(" + values + ", " + measure + " <= Min(" + last + ", " + measure
+                + ")), IIf(" + fewer + ", Count(" + values + "), 0)))";
+    }
+
+    /** @return the number of the next first groups of the query: one more than those it has */
+    private static int nextTop(StringBuilder mdx) {
+        Matcher defined = Pattern.compile("SET \\[DAX top \\d+\\] AS").matcher(mdx);
+        int count = 0;
+        while (defined.find()) {
+            count++;
+        }
+        return count + 1;
+    }
+
+    private static void withSet(StringBuilder mdx, String name, String set) {
+        mdx.append(mdx.isEmpty() ? "WITH " : " ").append("SET ").append(name).append(" AS ").append(set);
     }
 
     /** @return the set of the members of a filter table, see {@link Summarize#filters()} */
-    private static String filterSet(TablePlan filter) {
-        return filterSet(filter, Optional.empty());
+    private static String filterSet(TablePlan filter, StringBuilder mdx) {
+        return filterSet(filter, Optional.empty(), mdx);
     }
 
     /**
@@ -667,15 +699,16 @@ public final class MdxGenerator {
      *                 set is computed for, see {@link #nonEmptyOf}: the inner
      *                 sets of {@code Generate} are the tuples where one is
      */
-    private static String filterSet(TablePlan filter, Optional<String> nonEmpty) {
+    private static String filterSet(TablePlan filter, Optional<String> nonEmpty, StringBuilder mdx) {
         return switch (filter) {
-        case Summarize summarize -> conditionAndTop(set(summarize), summarize);
-        case Filter f -> "Filter(" + filterSet(f.source(), nonEmpty) + ", "
+        case Summarize summarize -> conditionAndTop(set(summarize), summarize, mdx);
+        case Filter f -> "Filter(" + filterSet(f.source(), nonEmpty, mdx) + ", "
                 + condition(f.condition(), Summarize.filterColumns(f.source())) + ")";
         case Generate generate -> {
-            String innerSet = conditionAndTop(innerSet(generate), generate.inner(), Summarize.filterColumns(generate));
+            String innerSet = conditionAndTop(innerSet(generate), generate.inner(), Summarize.filterColumns(generate),
+                    mdx);
             yield generateSet(generate, nonEmpty.map(m -> "NonEmpty(" + innerSet + ", " + m + ")").orElse(innerSet),
-                    nonEmpty);
+                    nonEmpty, mdx);
         }
         default -> throw new IllegalArgumentException("no filter table: " + filter);
         };
