@@ -164,7 +164,7 @@ public final class Binder {
         for (EvaluateStatement evaluate : statement.evaluateStatements()) {
             TablePlan table = groupingProperties(table(evaluate.tableExpression()));
             checkProperties(table);
-            evaluates.add(new EvaluatePlan(table, orderBy(evaluate.orderBy(), table.columns())));
+            evaluates.add(ordered(table, evaluate.orderBy()));
         }
         return new QueryPlan(evaluates);
     }
@@ -2803,24 +2803,70 @@ public final class Binder {
 
     // --- order
 
-    private List<SortKey> orderBy(List<OrderByItem> items, List<DaxColumn> columns) throws DaxSemanticException {
-        List<SortKey> keys = new ArrayList<>();
+    /**
+     * {@code ORDER BY} columns of the result or expressions computed on its rows, as {@code ADDCOLUMNS} computes them:
+     * each a column computed to sort by, left out of the result.
+     */
+    private EvaluatePlan ordered(TablePlan table, List<OrderByItem> items) throws DaxSemanticException {
+        List<DaxColumn> columns = table.columns();
+        int width = columns.size();
+        List<NamedMeasure> onCube = new ArrayList<>();
+        List<AddColumns.Added> onRows = new ArrayList<>();
+        // of each order, the result column, or minus two minus the column of the cube's or of the rows'
+        List<int[]> orders = new ArrayList<>();
         for (OrderByItem item : items) {
             if (item.startAt().isPresent()) {
                 throw notSupported("START AT");
             }
-            String name = switch (item.expression()) {
-            case Scalar scalar -> "[" + scalar.name() + "]";
-            case Identifier identifier -> qualifiedName(identifier);
-            default -> throw notSupported("ORDER BY an expression of kind " + kind(item.expression()));
+            DaxExpression expression = item.expression();
+            Optional<String> name = switch (expression) {
+            case Scalar scalar -> Optional.of("[" + scalar.name() + "]");
+            case Identifier identifier -> Optional.of(qualifiedName(identifier));
+            default -> Optional.empty();
             };
-            int index = indexOf(columns, name);
-            if (index < 0) {
-                throw new DaxSemanticException("ORDER BY " + name + ": no such column in the result");
+            int index = name.isPresent() ? indexOf(columns, name.get()) : -1;
+            if (index >= 0) {
+                orders.add(new int[] { index, item.direction() != OrderByItem.SortDirection.DESC ? 1 : 0 });
+                continue;
             }
-            keys.add(new SortKey(index, item.direction() != OrderByItem.SortDirection.DESC));
+            boolean noMeasure = false;
+            if (expression instanceof Identifier identifier) {
+                String[] parts = tableAndName(identifier);
+                noMeasure = model.table(parts[0]).flatMap(t -> t.column(parts[1])).isPresent();
+            } else if (expression instanceof Scalar scalar) {
+                noMeasure = definedMeasure(expression, scalar.name()).isEmpty() && model.measure(scalar.name()).isEmpty();
+            }
+            if (noMeasure) {
+                throw new DaxSemanticException("ORDER BY " + name.get() + ": no such column in the result");
+            }
+            ScalarPlan order = measureScalar(expression, columns);
+            int ascending = item.direction() != OrderByItem.SortDirection.DESC ? 1 : 0;
+            String label = "ORDER BY " + (orders.size() + 1);
+            if (order instanceof ColumnValue column) {
+                orders.add(new int[] { column.column(), ascending });
+            } else if (order instanceof Constant) {
+                // orders nothing
+                continue;
+            } else if (usesMeasure(order) && onCube(order)) {
+                onCube.add(new NamedMeasure(label, order));
+                orders.add(new int[] { -2 - (onCube.size() - 1), ascending, 0 });
+            } else {
+                ScalarPlan onTheRows = usesMeasure(order) ? residual(order, width, onCube, label) : order;
+                onRows.add(new AddColumns.Added(label, onTheRows, type(order, columns)));
+                orders.add(new int[] { -2 - (onRows.size() - 1), ascending, 1 });
+            }
         }
-        return keys;
+        List<SortKey> keys = new ArrayList<>();
+        for (int[] order : orders) {
+            int column = order[0] >= 0 ? order[0]
+                    : order[2] == 0 ? width - 2 - order[0] : width + onCube.size() - 2 - order[0];
+            keys.add(new SortKey(column, order[1] == 1));
+        }
+        TablePlan sorted = onCube.isEmpty() ? table : withAdded(table, onCube, "ORDER BY");
+        if (!onRows.isEmpty()) {
+            sorted = new AddColumns(sorted, width + onCube.size(), onRows);
+        }
+        return new EvaluatePlan(sorted, keys, width);
     }
 
     private static int indexOf(List<DaxColumn> columns, String name) {

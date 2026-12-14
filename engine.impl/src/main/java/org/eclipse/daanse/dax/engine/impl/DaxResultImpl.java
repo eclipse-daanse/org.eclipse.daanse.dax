@@ -81,7 +81,12 @@ final class DaxResultImpl implements DaxResult {
         try {
             List<List<Object>> rows = rows(plan.table());
             next++;
-            current = new DaxTableImpl(plan.table().columns(), sorted(rows, plan.orderBy()), control);
+            List<List<Object>> sorted = sorted(rows, plan.orderBy());
+            if (plan.width() < plan.table().columns().size()) {
+                // the columns computed to sort by are left out
+                sorted = sorted.stream().map(row -> row.subList(0, plan.width())).toList();
+            }
+            current = new DaxTableImpl(plan.columns(), sorted, control);
             return current;
         } catch (RuntimeException e) {
             throw new DaxExecutionException("computing the table failed: " + e.getMessage(), e);
