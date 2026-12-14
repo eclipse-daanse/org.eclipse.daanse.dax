@@ -991,13 +991,16 @@ public final class MdxGenerator {
         return condition(plan, columns, current);
     }
 
-    /** @return the value of the column of the member: the current one, or its ancestor at the column's level */
+    /**
+     * @return the value of the column of the member: the current one, or its ancestor at the column's level; a column
+     *         that holds no text in its own type, as a condition compares it with a number or a date
+     */
     private static String memberName(ModelColumn column, List<ModelColumn> current) {
         String member = column.hierarchy() + ".CurrentMember";
-        if (deepest(current).get(column.hierarchy()).depth() == column.depth()) {
-            return value(member, column);
+        if (deepest(current).get(column.hierarchy()).depth() != column.depth()) {
+            member = "Ancestor(" + member + ", " + column.level() + ")";
         }
-        return value("Ancestor(" + member + ", " + column.level() + ")", column);
+        return column.type() == DaxType.STRING ? value(member, column) : typed(member, column);
     }
 
     /** @return the value of the column of a member: its name, or the value of its property */

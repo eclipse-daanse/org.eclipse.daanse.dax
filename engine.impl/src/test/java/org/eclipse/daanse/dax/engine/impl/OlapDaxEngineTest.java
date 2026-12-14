@@ -257,7 +257,7 @@ class OlapDaxEngineTest {
         CellSet groups = cellSet(List.of(List.of(member("DAX group 1", subcategory, null)),
                 List.of(member("DAX group 2", subcategory, null))), new Object[][] { { 40.0 }, { 20.5 } });
         // MDX = compares no logical values
-        String coffee = "[Product].[ProductHierarchy].CurrentMember.Properties(\"Coffee\")";
+        String coffee = "[Product].[ProductHierarchy].CurrentMember.Properties(\"Coffee\", TYPED)";
         when(olapStatement.executeQuery("WITH MEMBER [Product].[ProductHierarchy].[DAX group 1] AS Aggregate(Filter("
                 + "[Product].[ProductHierarchy].[Subcategory].Members, " + coffee + ")) "
                 + "MEMBER [Product].[ProductHierarchy].[DAX group 2] AS Aggregate(Filter("
@@ -289,7 +289,7 @@ class OlapDaxEngineTest {
                 .thenReturn(values);
         CellSet groups = cellSet(List.of(List.of(member("DAX group 1", subcategory, null)),
                 List.of(member("DAX group 2", subcategory, null))), new Object[][] { { 40.0 }, { 20.5 } });
-        String sqft = "[Product].[ProductHierarchy].CurrentMember.Properties(\"Sqft\")";
+        String sqft = "[Product].[ProductHierarchy].CurrentMember.Properties(\"Sqft\", TYPED)";
         when(olapStatement.executeQuery("WITH MEMBER [Product].[ProductHierarchy].[DAX group 1] AS Aggregate(Filter("
                 + "[Product].[ProductHierarchy].[Subcategory].Members, " + sqft + " = 2678)) "
                 + "MEMBER [Product].[ProductHierarchy].[DAX group 2] AS Aggregate(Filter("

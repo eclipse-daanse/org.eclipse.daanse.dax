@@ -1344,7 +1344,7 @@ class MdxGeneratorTest {
                 Map.of("[Store].[Store]", List.of(List.of(2678L, "Small", "1 Main St"))));
         String current = "[Store].[Store].CurrentMember.Properties(";
         assertThat(query.text()).isEqualTo("WITH MEMBER [Store].[Store].[DAX group 1] AS Aggregate(Filter("
-                + "[Store].[Store].[Store Name].Members, (" + current + "\"Frozen Sqft\") = 2678) AND ("
+                + "[Store].[Store].[Store Name].Members, (" + current + "\"Frozen Sqft\", TYPED) = 2678) AND ("
                 + current + "\"Store Type\") = \"Small\") AND (" + current + "\"Street address\") = \"1 Main St\"))) "
                 + "SELECT {[Measures].[Store Sqft]} ON COLUMNS, Filter({[Store].[Store].[DAX group 1]}, "
                 + "NOT IsEmpty([Measures].[Store Sqft])) ON ROWS FROM [C]");
@@ -1565,7 +1565,7 @@ class MdxGeneratorTest {
         Summarize summarize = (Summarize) ((TopN) plan.evaluates().get(0).table()).source();
         MdxQuery query = MdxGenerator.summarize("[Store]", summarize,
                 Map.of("[Store].[Store]", List.of(List.of(2678L), Arrays.asList((Object) null))));
-        String meatSqft = "[Store].[Store].CurrentMember.Properties(\"Meat Sqft\")";
+        String meatSqft = "[Store].[Store].CurrentMember.Properties(\"Meat Sqft\", TYPED)";
         assertThat(query.text()).isEqualTo("WITH MEMBER [Store].[Store].[DAX group 1] AS Aggregate(Filter("
                 + "[Store].[Store].[Store Name].Members, " + meatSqft + " = 2678)) "
                 + "MEMBER [Store].[Store].[DAX group 2] AS Aggregate(Filter("
@@ -1585,7 +1585,7 @@ class MdxGeneratorTest {
         TabularModel model = new TabularModel("[Store]", List.of(MEASURES,
                 new ModelTable("Store", List.of(store, frozen))),
                 List.of(new ModelMeasure("Store Cost", "[Measures].[Store Cost]", true)));
-        String frozenSqft = "[Store].[Store].CurrentMember.Properties(\"Frozen Sqft\")";
+        String frozenSqft = "[Store].[Store].CurrentMember.Properties(\"Frozen Sqft\", TYPED)";
         for (String[] filter : new String[][] {
                 { "'Store'[Store.Store.Store Name.Frozen Sqft] = 4016", frozenSqft + " = 4016" },
                 { "'Store'[Store.Store.Store Name.Frozen Sqft] IN {4016, 5000}",
