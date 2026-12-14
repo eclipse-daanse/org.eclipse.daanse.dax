@@ -532,9 +532,10 @@ class BinderTest {
                         List.of(), List.of(new NamedMeasure("S", SALES_AMOUNT))),
                 2, List.of(new AddColumns.Added("Bikes",
                         new Comparison(BooleanOperator.EQUAL, new ColumnValue(0), new Constant("Bikes")), DaxType.BOOLEAN),
-                        new AddColumns.Added("S", new ColumnValue(2), DaxType.VARIANT))));
+                        new AddColumns.Added("S", new ColumnValue(2), DaxType.VARIANT, true))));
         assertThat(plan.columns()).extracting(DaxColumn::name)
                 .containsExactly("Product[Category]", "Product[Subcategory]", "[Bikes]", "[S]");
+        assertThat(plan.columns()).extracting(DaxColumn::ofMeasures).containsExactly(false, false, false, true);
     }
 
     @Test

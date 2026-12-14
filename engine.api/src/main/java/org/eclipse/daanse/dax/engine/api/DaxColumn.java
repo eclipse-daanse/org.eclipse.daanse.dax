@@ -23,12 +23,20 @@ import java.util.Optional;
  * @param table   the model table the column belongs to; empty for a column
  *                the query computes
  * @param type    the type of the values
+ * @param ofMeasures whether the values are computed of measures: Analysis
+ *                Services declares such a column without a type, each value
+ *                naming its own
  */
-public record DaxColumn(String name, Optional<String> table, DaxType type) {
+public record DaxColumn(String name, Optional<String> table, DaxType type, boolean ofMeasures) {
 
     public DaxColumn {
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(table, "table");
         Objects.requireNonNull(type, "type");
+    }
+
+    /** A column of values not computed of measures. */
+    public DaxColumn(String name, Optional<String> table, DaxType type) {
+        this(name, table, type, false);
     }
 }

@@ -260,7 +260,7 @@ public record Summarize(List<ModelColumn> groupBy, List<NamedMeasure> measures, 
             columns.add(new DaxColumn(column.daxName(), Optional.of(column.table()), column.type()));
         }
         for (NamedMeasure measure : allMeasures()) {
-            columns.add(new DaxColumn("[" + measure.name() + "]", Optional.empty(), measure.type()));
+            columns.add(new DaxColumn("[" + measure.name() + "]", Optional.empty(), measure.type(), true));
         }
         return columns;
     }

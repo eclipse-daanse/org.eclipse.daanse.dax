@@ -281,7 +281,7 @@ public final class Binder {
             List<AddColumns.Added> added = new ArrayList<>();
             for (int i = 0; i < plans.size(); i++) {
                 added.add(new AddColumns.Added(names.get(i), residual(plans.get(i), 0, parts, names.get(i)),
-                        type(plans.get(i), List.of())));
+                        type(plans.get(i), List.of()), usesMeasure(plans.get(i))));
             }
             return new AddColumns(summarize(List.of(), parts), 0, added);
         }
@@ -356,7 +356,7 @@ public final class Binder {
         List<AddColumns.Added> added = new ArrayList<>();
         for (NamedMeasure measure : measures) {
             added.add(new AddColumns.Added(measure.name(), residual(measure.expression(), width, parts, measure.name()),
-                    type(measure.expression(), List.of())));
+                    type(measure.expression(), List.of()), true));
         }
         boolean blankOfBlank = added.stream().allMatch(a -> blankOfBlank(a.expression(), width + parts.size()));
         Summarize source;
@@ -511,7 +511,7 @@ public final class Binder {
             Integer subtotal = subtotals.get(n);
             if (subtotal == null) {
                 NamedMeasure computed = measures.get(measure - all.size());
-                added.add(new AddColumns.Added(named.get(n), new ColumnValue(measure++), computed.type()));
+                added.add(new AddColumns.Added(named.get(n), new ColumnValue(measure++), computed.type(), true));
             } else {
                 added.add(new AddColumns.Added(named.get(n), subtotal < 0 ? new Constant(Boolean.FALSE)
                         : new ColumnValue(all.size() + measures.size() + subtotal), DaxType.BOOLEAN));
@@ -1011,7 +1011,8 @@ public final class Binder {
         case AddColumns addColumns -> {
             List<AddColumns.Added> added = new ArrayList<>();
             for (AddColumns.Added column : addColumns.added()) {
-                added.add(new AddColumns.Added(column.name(), shifted(column.expression(), width), column.type()));
+                added.add(new AddColumns.Added(column.name(), shifted(column.expression(), width), column.type(),
+                        column.ofMeasures()));
             }
             yield new AddColumns(perRow(outer, addColumns.source()), width + addColumns.width(), added);
         }
@@ -1972,11 +1973,12 @@ public final class Binder {
                 // computed by the cube, for each row
                 NamedMeasure measure = new NamedMeasure(name, expression);
                 onCube.add(measure);
-                added.add(new AddColumns.Added(name, new ColumnValue(width + onCube.size() - 1), measure.type()));
+                added.add(new AddColumns.Added(name, new ColumnValue(width + onCube.size() - 1), measure.type(),
+                        true));
             } else if (usesMeasure(expression)) {
                 // computed on the rows, over the parts the cube computes for each
                 added.add(new AddColumns.Added(name, residual(expression, width, onCube, name),
-                        type(expression, columns)));
+                        type(expression, columns), true));
             } else {
                 added.add(new AddColumns.Added(name, expression, type(expression, columns)));
             }

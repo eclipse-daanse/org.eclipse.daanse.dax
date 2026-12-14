@@ -48,13 +48,19 @@ public record AddColumns(TablePlan source, int width, List<Added> added) impleme
      * @param name       the column name the query gives, without brackets
      * @param expression how to compute it on a row of the source
      * @param type       the type of its values
+     * @param ofMeasures whether its values are computed of measures
      */
-    public record Added(String name, ScalarPlan expression, DaxType type) {
+    public record Added(String name, ScalarPlan expression, DaxType type, boolean ofMeasures) {
 
         public Added {
             Objects.requireNonNull(name, "name");
             Objects.requireNonNull(expression, "expression");
             Objects.requireNonNull(type, "type");
+        }
+
+        /** A column not computed of measures. */
+        public Added(String name, ScalarPlan expression, DaxType type) {
+            this(name, expression, type, false);
         }
     }
 
@@ -62,7 +68,7 @@ public record AddColumns(TablePlan source, int width, List<Added> added) impleme
     public List<DaxColumn> columns() {
         List<DaxColumn> columns = new ArrayList<>(source.columns().subList(0, width));
         for (Added column : added) {
-            columns.add(new DaxColumn("[" + column.name() + "]", Optional.empty(), column.type()));
+            columns.add(new DaxColumn("[" + column.name() + "]", Optional.empty(), column.type(), column.ofMeasures()));
         }
         return columns;
     }

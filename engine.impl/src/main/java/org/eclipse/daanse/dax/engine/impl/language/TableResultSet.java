@@ -42,6 +42,7 @@ import java.util.Map;
 import org.eclipse.daanse.dax.engine.api.DaxColumn;
 import org.eclipse.daanse.dax.engine.api.DaxException;
 import org.eclipse.daanse.dax.engine.api.DaxTable;
+import org.eclipse.daanse.dax.engine.api.DaxType;
 
 /**
  * A forward-only, read-only {@link ResultSet} over the rows of a
@@ -1199,35 +1200,43 @@ final class TableResultSet implements ResultSet {
             return "";
         }
 
+        /**
+         * @return the type the column is declared as: of values of measures none, as Analysis Services declares
+         *         them, each value having the type of the column's values
+         */
+        private static DaxType declared(DaxColumn column) {
+            return column.ofMeasures() ? DaxType.VARIANT : column.type();
+        }
+
         @Override
         public int getColumnType(int column) throws SQLException {
-            return JdbcTypes.sqlType(column(column).type());
+            return JdbcTypes.sqlType(declared(column(column)));
         }
 
         @Override
         public String getColumnTypeName(int column) throws SQLException {
-            return JdbcTypes.sqlTypeName(column(column).type());
+            return JdbcTypes.sqlTypeName(declared(column(column)));
         }
 
         @Override
         public String getColumnClassName(int column) throws SQLException {
-            return JdbcTypes.jdbcClass(column(column).type()).getName();
+            return JdbcTypes.jdbcClass(declared(column(column))).getName();
         }
 
         @Override
         public int getPrecision(int column) throws SQLException {
-            return JdbcTypes.precision(column(column).type());
+            return JdbcTypes.precision(declared(column(column)));
         }
 
         @Override
         public int getScale(int column) throws SQLException {
-            return JdbcTypes.scale(column(column).type());
+            return JdbcTypes.scale(declared(column(column)));
         }
 
         @Override
         public int getColumnDisplaySize(int column) throws SQLException {
             DaxColumn daxColumn = column(column);
-            return Math.max(JdbcTypes.precision(daxColumn.type()), daxColumn.name().length());
+            return Math.max(JdbcTypes.precision(declared(daxColumn)), daxColumn.name().length());
         }
 
         @Override
@@ -1238,7 +1247,7 @@ final class TableResultSet implements ResultSet {
 
         @Override
         public boolean isSigned(int column) throws SQLException {
-            return JdbcTypes.signed(column(column).type());
+            return JdbcTypes.signed(declared(column(column)));
         }
 
         @Override
