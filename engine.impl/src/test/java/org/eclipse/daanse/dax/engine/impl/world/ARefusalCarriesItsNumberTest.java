@@ -89,6 +89,26 @@ class ARefusalCarriesItsNumberTest {
     }
 
     @Test
+    void anUnknownNameHasNoValueWhereNoRowIsCurrent() {
+        DaxException refusal = refused("EVALUATE ROW(\"x\", [Guides])");
+        assertThat(refusal.code()).hasValue(3241803820L);
+        assertThat(refusal.getMessage()).isEqualTo("The value for 'Guides' cannot be determined. Either 'Guides'"
+                + " doesn't exist, or there is no current row for a column named 'Guides'.");
+    }
+
+    @Test
+    void anUnknownNameIsNoColumnOfTheCurrentRow() {
+        for (String query : new String[] {
+                "EVALUATE SUMMARIZE('Museum', 'Museum'[Museum], \"x\", [Guides])",
+                "EVALUATE FILTER(VALUES('Museum'[Museum]), [Guides] > 1)" }) {
+            DaxException refusal = refused(query);
+            assertThat(refusal.code()).as(query).hasValue(3241803781L);
+            assertThat(refusal.getMessage()).as(query)
+                    .isEqualTo("Column 'Guides' cannot be found or may not be used in this expression.");
+        }
+    }
+
+    @Test
     void aQueryEndingTooEarlyReachesTheEndOfTheInput() {
         assertThat(refused("EVALUATE ROW(\"x\", 1\n").code()).hasValue(3238920193L);
         assertThat(refused("EVALUATE ROW(\"x\", 1)) x").code()).hasValue(3238920194L);

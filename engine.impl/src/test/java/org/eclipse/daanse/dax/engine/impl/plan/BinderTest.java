@@ -621,13 +621,13 @@ class BinderTest {
     @CsvSource(delimiter = '|', value = { //
             "EVALUATE 'Nope'|Cannot find table 'Nope'.", //
             "EVALUATE SUMMARIZECOLUMNS('Product'[Color])|Column 'Color' in table 'Product' cannot be found or may not be used in this expression.", //
-            "EVALUATE ROW(\"x\", [Profit])|the measure [Profit] does not exist", //
+            "EVALUATE ROW(\"x\", [Profit])|The value for 'Profit' cannot be determined. Either 'Profit' doesn't exist, or there is no current row for a column named 'Profit'.", //
             "EVALUATE {@missing}|the parameter @missing has no value", //
             "EVALUATE {1} ORDER BY [Other]|ORDER BY [Other]: no such column in the result", //
             "DEFINE MEASURE 'Shop'[M] = 1 EVALUATE {1}|Cannot find table 'Shop'.", //
             "EVALUATE FILTER('Product')|FILTER takes a table and a condition", //
             "EVALUATE FILTER('Product', 'Date'[Year] = \"2020\")|the column Date[Year] is not in the table the condition is computed on", //
-            "EVALUATE FILTER('Product', [Other] = 1)|the column [Other] is not in the table the condition is computed on", //
+            "EVALUATE FILTER('Product', [Other] = 1)|Column 'Other' cannot be found or may not be used in this expression.", //
             "EVALUATE FILTER({1}, [Sales Amount] > 1)|FILTER of a table constructor by a measure is not supported yet", //
             "EVALUATE FILTER(ROW(\"S\", [Sales Amount]), [Unit Sales] > 1)|FILTER by a measure of ROW is not supported yet", //
             "EVALUATE FILTER('Product', [Sales Amount] IN {1, 2})|FILTER by a condition joining measures with columns other than grouped by and compared with text, with IN of other than text, BLANK or dates other than by && is not supported yet", //

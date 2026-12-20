@@ -104,7 +104,7 @@ class AQueryDefinesItsOwnMeasuresTest {
             }
             assertThatExceptionOfType(DaxSemanticException.class)
                     .isThrownBy(() -> statement.execute("EVALUATE ROW(\"riders\", [Riders])"))
-                    .withMessageContaining("[Riders] does not exist");
+                    .withMessageContaining("The value for 'Riders' cannot be determined");
         }
     }
 

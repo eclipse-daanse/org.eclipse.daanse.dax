@@ -122,10 +122,27 @@ public final class Binder {
     /** Analysis Services' numbers of the refusals it shares: Cannot find table, a column cannot be found. */
     static final long NO_SUCH_TABLE = 0xC13A0003L;
     static final long NO_SUCH_COLUMN = 0xC13A0004L;
+    /** Analysis Services: a name is no column of the row, or, where no row is current, has no value. */
+    static final long NO_SUCH_NAME = 0xC13A0005L;
+    static final long NO_VALUE_OF_NAME = 0xC13A002CL;
 
     /** @return the refusal of a table the model has not, as Analysis Services words it */
     static DaxSemanticException noSuchTable(String table) {
         return new DaxSemanticException("Cannot find table '" + table + "'.", NO_SUCH_TABLE);
+    }
+
+    /**
+     * @param inRows whether the name stands where a row is current, as in an expression of {@code SUMMARIZE}
+     * @return the refusal of a name that is no column of the row and no measure, as Analysis Services words it: no
+     *         such column of the row, or, where no row is current, no value
+     */
+    static DaxSemanticException unknownName(String name, boolean inRows) {
+        return inRows
+                ? new DaxSemanticException("Column '" + name + "' cannot be found or may not be used in this expression.",
+                        NO_SUCH_NAME)
+                : new DaxSemanticException("The value for '" + name + "' cannot be determined. Either '" + name
+                        + "' doesn't exist, or there is no current row for a column named '" + name + "'.",
+                        NO_VALUE_OF_NAME);
     }
 
     /** @return the refusal of a column a table has not, as Analysis Services words it */
@@ -1722,7 +1739,8 @@ public final class Binder {
      */
     private Optional<ScalarPlan> cubeExpression(DaxExpression expression, String function)
             throws DaxSemanticException {
-        Optional<ModelMeasure> measure = measureReference(expression);
+        // SUMMARIZE computes its expressions on the rows of its groups, ROW and SUMMARIZECOLUMNS on none
+        Optional<ModelMeasure> measure = measureReference(expression, function.equals("SUMMARIZE"));
         if (measure.isPresent()) {
             return Optional.of(new MeasureValue(measure.get()));
         }
@@ -2352,10 +2370,12 @@ public final class Binder {
     }
 
     /**
+     * @param inRows whether a row is current where the expression stands, which words the refusal of an unknown name
      * @return the measure of the model the expression refers to, as {@code [Measure]} or
      *         {@code 'Table'[Measure]}; empty if it is no such reference, or one to a measure the query defines
      */
-    private Optional<ModelMeasure> measureReference(DaxExpression expression) throws DaxSemanticException {
+    private Optional<ModelMeasure> measureReference(DaxExpression expression, boolean inRows)
+            throws DaxSemanticException {
         if (formatString(expression).isPresent()) {
             // the companion that gives a measure's format is a constant
             return Optional.empty();
@@ -2365,7 +2385,7 @@ public final class Binder {
                 return Optional.empty();
             }
             return Optional.of(model.measure(scalar.name())
-                    .orElseThrow(() -> new DaxSemanticException("the measure [" + scalar.name() + "] does not exist")));
+                    .orElseThrow(() -> unknownName(scalar.name(), inRows)));
         }
         if (expression instanceof Identifier identifier) {
             String[] name = tableAndName(identifier);
@@ -2528,9 +2548,10 @@ public final class Binder {
             }
             Optional<ScalarPlan> defined = definedMeasure(expression, scalar.name());
             Optional<ModelMeasure> measure = model.measure(scalar.name());
-            yield defined.isPresent() ? defined.get()
-                    : measure.isPresent() ? new MeasureValue(measure.get())
-                            : columnValue("[" + scalar.name() + "]", row);
+            if (defined.isEmpty() && measure.isEmpty()) {
+                throw unknownName(scalar.name(), !row.isEmpty());
+            }
+            yield defined.isPresent() ? defined.get() : new MeasureValue(measure.get());
         }
         case FunctionCall call -> throw unsupported("the function", call.functionName(), where(row));
         default -> throw notSupported("an expression of kind " + kind(expression) + where(row));
