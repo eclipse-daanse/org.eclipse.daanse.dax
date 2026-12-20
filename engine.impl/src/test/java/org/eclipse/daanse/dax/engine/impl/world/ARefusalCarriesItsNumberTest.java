@@ -15,6 +15,9 @@ package org.eclipse.daanse.dax.engine.impl.world;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 import org.eclipse.daanse.dax.engine.api.DaxException;
 import org.eclipse.daanse.olap.metadata.Olap;
 import org.eclipse.daanse.olap.testkit.world.World;
@@ -106,6 +109,24 @@ class ARefusalCarriesItsNumberTest {
             assertThat(refusal.getMessage()).as(query)
                     .isEqualTo("Column 'Guides' cannot be found or may not be used in this expression.");
         }
+    }
+
+    @Test
+    void aRefusalNamesThePlaceOfWhatItRefuses() {
+        Map<String, Integer> columns = new LinkedHashMap<>();
+        columns.put("EVALUATE VALUES('Galleries'[Museum])", 17);
+        columns.put("EVALUATE VALUES('Museum'[Founded])", 17);
+        columns.put("EVALUATE ROW(\"x\", 'Museum'[Visitors])", 19);
+        columns.put("EVALUATE ROW(\"x\", [Guides])", 19);
+        columns.put("EVALUATE SUMMARIZE('Museum', 'Museum'[Museum], \"x\", [Guides])", 53);
+        columns.put("EVALUATE ROW(\"x\", NOSUCHFUNCTION(1))", 19);
+        columns.put("EVALUATE ROW(\"x\")", 10);
+        columns.put("EVALUATE ROW(\"x\", SUM('Museum'[Museum]))", 23);
+        columns.put("EVALUATE 1", 1);
+        columns.forEach((query, column) -> assertThat(refused(query).location()).as(query)
+                .contains(new DaxException.Location(1, column)));
+        assertThat(refused("EVALUATE ROW(\"x\", 1)\nEVALUATE\n    VALUES('Museum'[Founded])").location())
+                .contains(new DaxException.Location(3, 12));
     }
 
     @Test

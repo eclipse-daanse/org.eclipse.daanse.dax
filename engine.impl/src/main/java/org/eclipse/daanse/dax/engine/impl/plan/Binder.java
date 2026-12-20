@@ -32,6 +32,7 @@ import java.util.TreeSet;
 import java.util.function.Predicate;
 
 import org.eclipse.daanse.dax.engine.api.DaxColumn;
+import org.eclipse.daanse.dax.engine.api.DaxException.Location;
 import org.eclipse.daanse.dax.engine.api.DaxExecutionException;
 import org.eclipse.daanse.dax.engine.api.DaxSemanticException;
 import org.eclipse.daanse.dax.engine.api.DaxType;
@@ -61,6 +62,7 @@ import org.eclipse.daanse.dax.model.api.EvaluateStatement;
 import org.eclipse.daanse.dax.model.api.MeasureDefinition;
 import org.eclipse.daanse.dax.model.api.OrderByItem;
 import org.eclipse.daanse.dax.model.api.ParameterDefinition;
+import org.eclipse.daanse.dax.model.api.Position;
 import org.eclipse.daanse.dax.model.api.TableDefinition;
 import org.eclipse.daanse.dax.model.api.VariableDefinition;
 import org.eclipse.daanse.dax.model.api.expression.ArithmeticExpression;
@@ -125,6 +127,22 @@ public final class Binder {
     /** Analysis Services: a name is no column of the row, or, where no row is current, has no value. */
     static final long NO_SUCH_NAME = 0xC13A0005L;
     static final long NO_VALUE_OF_NAME = 0xC13A002CL;
+
+    /**
+     * @param position where in the query text the refused expression starts
+     * @return the refusal placed there, as Analysis Services places it ({@code Query (1, 17)}), unless it is placed
+     *         already, at a part of the expression, or Analysis Services names no place for it
+     */
+    static DaxSemanticException placed(DaxSemanticException refusal, Optional<Position> position) {
+        if (refusal.location().isPresent() || position.isEmpty()
+                || refusal.code().orElse(0L) == TABLE_WITHOUT_COLUMNS) {
+            return refusal;
+        }
+        DaxSemanticException placed = new DaxSemanticException(refusal.getMessage(), refusal.code().orElse(0L),
+                new Location(position.get().line(), position.get().column()), refusal.getCause());
+        placed.setStackTrace(refusal.getStackTrace());
+        return placed;
+    }
 
     /** @return the refusal of a table the model has not, as Analysis Services words it */
     static DaxSemanticException noSuchTable(String table) {
@@ -200,14 +218,18 @@ public final class Binder {
         }
         List<EvaluatePlan> evaluates = new ArrayList<>();
         for (EvaluateStatement evaluate : statement.evaluateStatements()) {
-            if (scalar(evaluate.tableExpression())) {
-                throw new DaxSemanticException(
-                        "The expression specified in the EVALUATE statement is not a valid table expression.",
-                        3241803862L);
+            try {
+                if (scalar(evaluate.tableExpression())) {
+                    throw new DaxSemanticException(
+                            "The expression specified in the EVALUATE statement is not a valid table expression.",
+                            3241803862L);
+                }
+                TablePlan table = groupingProperties(table(evaluate.tableExpression()));
+                checkProperties(table);
+                evaluates.add(ordered(table, evaluate.orderBy()));
+            } catch (DaxSemanticException e) {
+                throw placed(e, evaluate.position());
             }
-            TablePlan table = groupingProperties(table(evaluate.tableExpression()));
-            checkProperties(table);
-            evaluates.add(ordered(table, evaluate.orderBy()));
         }
         return new QueryPlan(evaluates);
     }
@@ -239,6 +261,14 @@ public final class Binder {
     // --- tables
 
     private TablePlan table(DaxExpression expression) throws DaxSemanticException {
+        try {
+            return bindTable(expression);
+        } catch (DaxSemanticException e) {
+            throw placed(e, expression.position());
+        }
+    }
+
+    private TablePlan bindTable(DaxExpression expression) throws DaxSemanticException {
         return switch (expression) {
         case Entity entity -> tableReference(entity.name());
         case Keyword keyword -> tableReference(keyword.name());
@@ -2309,9 +2339,9 @@ public final class Binder {
     private ModelColumn column(Identifier identifier) throws DaxSemanticException {
         String[] name = tableAndName(identifier);
         ModelTable table = model.table(name[0])
-                .orElseThrow(() -> noSuchTable(name[0]));
+                .orElseThrow(() -> placed(noSuchTable(name[0]), identifier.position()));
         return table.column(name[1]).orElseThrow(
-                () -> noSuchColumn(name[0], name[1]));
+                () -> placed(noSuchColumn(name[0], name[1]), identifier.position()));
     }
 
     /** A measure the query defines, of a table of the model. */
@@ -2375,6 +2405,15 @@ public final class Binder {
      *         {@code 'Table'[Measure]}; empty if it is no such reference, or one to a measure the query defines
      */
     private Optional<ModelMeasure> measureReference(DaxExpression expression, boolean inRows)
+            throws DaxSemanticException {
+        try {
+            return referredMeasure(expression, inRows);
+        } catch (DaxSemanticException e) {
+            throw placed(e, expression.position());
+        }
+    }
+
+    private Optional<ModelMeasure> referredMeasure(DaxExpression expression, boolean inRows)
             throws DaxSemanticException {
         if (formatString(expression).isPresent()) {
             // the companion that gives a measure's format is a constant
@@ -2469,6 +2508,14 @@ public final class Binder {
      *            {@code null} where a constant is expected
      */
     private ScalarPlan scalar(DaxExpression expression, List<DaxColumn> row) throws DaxSemanticException {
+        try {
+            return bindScalar(expression, row);
+        } catch (DaxSemanticException e) {
+            throw placed(e, expression.position());
+        }
+    }
+
+    private ScalarPlan bindScalar(DaxExpression expression, List<DaxColumn> row) throws DaxSemanticException {
         Optional<String> format = formatString(expression);
         if (format.isPresent()) {
             return new Constant(format.get());
@@ -2711,8 +2758,9 @@ public final class Binder {
         ModelColumn column = column(identifier);
         if (column.type() == DaxType.STRING && (aggregation == Aggregation.SUM || aggregation == Aggregation.AVERAGE
                 || aggregation == Aggregation.MIN || aggregation == Aggregation.MAX)) {
-            throw new DaxSemanticException("The function " + function + " takes an argument that evaluates to numbers"
-                    + " or dates and cannot work with values of type String.", 3241803832L);
+            throw placed(new DaxSemanticException("The function " + function + " takes an argument that evaluates to"
+                    + " numbers or dates and cannot work with values of type String.", 3241803832L),
+                    identifier.position());
         }
         if (aggregation == Aggregation.DISTINCTCOUNT && !column.ofTheMember() && call != measureRoot) {
             // the values are counted when the cell is read, so only a measure's whole expression counts them

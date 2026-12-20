@@ -125,11 +125,13 @@ class DaxStatementLanguageTest {
         assertThat(SqlExceptions.of(new DaxExecutionException("x")).getErrorCode()).as("no number").isZero();
     }
 
-    /** A table or column the model does not have is refused with Analysis Services' number. */
+    /** A table or column the model does not have is refused with Analysis Services' number, at its place. */
     @Test
     void anUnknownTableHasItsNumber() {
         assertThatThrownBy(() -> language.execute(connection("Sales"), "EVALUATE 'Nowhere'", Map.of()))
-                .isInstanceOfSatisfying(SQLSyntaxErrorException.class, e -> assertThat(
-                        Integer.toUnsignedLong(e.getErrorCode())).isEqualTo(0xC13A0003L));
+                .isInstanceOfSatisfying(SQLSyntaxErrorException.class, e -> {
+                    assertThat(Integer.toUnsignedLong(e.getErrorCode())).isEqualTo(0xC13A0003L);
+                    assertThat(e.getMessage()).isEqualTo("Query (1, 10) Cannot find table 'Nowhere'.");
+                });
     }
 }
