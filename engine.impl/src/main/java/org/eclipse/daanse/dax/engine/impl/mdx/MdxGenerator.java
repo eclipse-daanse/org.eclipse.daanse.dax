@@ -958,7 +958,7 @@ public final class MdxGenerator {
         // the empty text, any other value has a mark in front, so that BLANK is a value of its own
         case DISTINCTCOUNT -> aggregate.distinctValues()
                 ? "IIf(Count(" + members + ") = 0, NULL, Generate(" + members + ", IIf(IsEmpty(" + value
-                        + "), \"\", " + literal(MdxQuery.VALUE_MARK) + " + " + value(member, column) + "), "
+                        + "), \"\", " + literal(MdxQuery.VALUE_MARK) + " || " + text(member, column) + "), "
                         + literal(MdxQuery.VALUES_SEPARATOR) + "))"
                 : "IIf(Count(" + members + ") = 0, NULL, Count(Generate(" + members + ", {" + member + "})))";
         case ROWS -> "IIf(Count(" + members + ") = 0, NULL, Count(" + members + "))";
@@ -1003,6 +1003,15 @@ public final class MdxGenerator {
             member = "Ancestor(" + member + ", " + column.level() + ")";
         }
         return column.type() == DaxType.STRING ? value(member, column) : typed(member, column);
+    }
+
+    /**
+     * @return the value of the column of a member as text, to be joined with others by {@code ||}: a number or a
+     *         date cast, as MDX joins only text
+     */
+    private static String text(String member, ModelColumn column) {
+        return column.type() == DaxType.STRING ? value(member, column)
+                : "Cast(" + value(member, column) + " AS String)";
     }
 
     /** @return the value of the column of a member: its name, or the value of its property */
