@@ -73,6 +73,7 @@ public final class TabularModelBuilder {
         List<ModelTable> tables = new ArrayList<>();
         List<Member> all = new ArrayList<>();
         Map<String, String> formatStrings = new HashMap<>();
+        Map<String, String> measureTables = new HashMap<>();
         for (CubeTable table : cubeTables.tables()) {
             List<ModelColumn> columns = new ArrayList<>();
             // a dimension's or a class's rows are members; a group's are facts, which no column reads
@@ -85,6 +86,7 @@ public final class TabularModelBuilder {
             tables.add(new ModelTable(table.name(), columns, ofMembers ? table.key() : List.of()));
             for (TableMeasure measure : table.measures()) {
                 all.add(measure.measure());
+                measureTables.putIfAbsent(measure.measure().getName(), table.name());
                 measure.formatBy().ifPresent(format -> formatStrings.put(format.name(), format.format()));
             }
         }
@@ -104,7 +106,7 @@ public final class TabularModelBuilder {
                     measureType(measure), decomposition,
                     measure.isCalculated() ? Optional.empty() : cellType(measure)));
         }
-        return new TabularModel(MdxNames.quote(cube.getName()), tables, measures, formatStrings);
+        return new TabularModel(MdxNames.quote(cube.getName()), tables, measures, formatStrings, measureTables);
     }
 
     private static ModelColumn column(CatalogReader reader, CubeTable table, TableColumn column) {

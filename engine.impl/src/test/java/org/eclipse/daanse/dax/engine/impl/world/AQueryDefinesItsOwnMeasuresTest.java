@@ -110,9 +110,8 @@ class AQueryDefinesItsOwnMeasuresTest {
 
     @Test
     void aMeasureQualifiedByATableNamesOneThatExists() throws Exception {
-        assertThat(dax.ask(HARZ.connection(),
-                "EVALUATE ROW(\"measures\", 'Measures'[Passengers], \"station\", 'Station'[Passengers])").rows())
-                .extracting(AQueryDefinesItsOwnMeasuresTest::numbers).containsExactly(List.of(3960L, 3960L));
+        assertThat(dax.ask(HARZ.connection(), "EVALUATE ROW(\"rides\", 'Rides'[Passengers])").rows())
+                .extracting(AQueryDefinesItsOwnMeasuresTest::numbers).containsExactly(List.of(3960L));
         assertThatExceptionOfType(DaxSemanticException.class)
                 .isThrownBy(() -> dax.ask(HARZ.connection(), "EVALUATE ROW(\"p\", 'Platform'[Passengers])"))
                 .withMessageContaining("'Platform'").satisfies(e -> assertThat(e.code()).hasValue(0xC13A0003L));

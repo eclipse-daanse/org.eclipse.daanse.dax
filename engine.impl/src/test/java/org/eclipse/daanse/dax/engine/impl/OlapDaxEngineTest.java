@@ -157,7 +157,7 @@ class OlapDaxEngineTest {
         try (DaxQueryStatement statement = engine.createStatement(connection, Map.of());
                 DaxResult result = statement.execute("""
                         EVALUATE FILTER(KEEPFILTERS(VALUES('Product'[Subcategory.Color])),
-                            NOT(ISBLANK('Measures'[Sales Amount])))
+                            NOT(ISBLANK('Sales'[Sales Amount])))
                         ORDER BY 'Product'[Subcategory.Color]
                         """)) {
             DaxTable table = result.nextTable();

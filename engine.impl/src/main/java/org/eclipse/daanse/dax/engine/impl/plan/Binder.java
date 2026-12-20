@@ -2303,6 +2303,19 @@ public final class Binder {
     }
 
     /**
+     * @param name the measure's name as the reference writes it
+     * @throws DaxSemanticException if a measure of the model is qualified by a table that does not hold it: no column
+     *                              of that table has the name
+     */
+    private void measureTable(String table, String name) throws DaxSemanticException {
+        measureTable(table);
+        Optional<String> holder = model.tableOf(name);
+        if (holder.isPresent() && !holder.get().equalsIgnoreCase(table)) {
+            throw new DaxSemanticException("the column '" + table + "'[" + name + "] does not exist", NO_SUCH_COLUMN);
+        }
+    }
+
+    /**
      * @param reference where the measure is referred to
      * @return the expression of the measure the query defines of that name, bound where it is referred to; empty if
      *         the query defines none
@@ -2352,7 +2365,7 @@ public final class Binder {
             }
             Optional<ModelMeasure> measure = model.measure(name[1]);
             if (measure.isPresent()) {
-                measureTable(name[0]);
+                measureTable(name[0], name[1]);
             }
             if (measure.isEmpty()) {
                 throw new DaxSemanticException(
@@ -2485,8 +2498,10 @@ public final class Binder {
             }
             Optional<ScalarPlan> defined = definedMeasure(expression, parts[1]);
             Optional<ModelMeasure> measure = model.measure(parts[1]);
-            if (defined.isPresent() || measure.isPresent()) {
+            if (defined.isPresent()) {
                 measureTable(parts[0]);
+            } else if (measure.isPresent()) {
+                measureTable(parts[0], parts[1]);
             }
             yield defined.isPresent() ? defined.get()
                     : measure.isPresent() ? new MeasureValue(measure.get()) : columnValue(name, row);

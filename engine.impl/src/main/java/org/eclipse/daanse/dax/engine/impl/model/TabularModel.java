@@ -30,6 +30,7 @@ public final class TabularModel {
     private final Map<String, ModelTable> tables = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final Map<String, ModelMeasure> measures = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final Map<String, String> formatStrings = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    private final Map<String, String> measureTables = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 
     /**
      * @param cube     the cube name, as MDX writes it, e.g. {@code [Sales]}
@@ -45,10 +46,20 @@ public final class TabularModel {
      */
     public TabularModel(String cube, List<ModelTable> tables, List<ModelMeasure> measures,
             Map<String, String> formatStrings) {
+        this(cube, tables, measures, formatStrings, Map.of());
+    }
+
+    /**
+     * @param measureTables the name of the table that holds each measure, by the measure's name; a measure not named
+     *                      here may be qualified by any table
+     */
+    public TabularModel(String cube, List<ModelTable> tables, List<ModelMeasure> measures,
+            Map<String, String> formatStrings, Map<String, String> measureTables) {
         this.cube = Objects.requireNonNull(cube, "cube");
         tables.forEach(t -> this.tables.putIfAbsent(t.name(), t));
         measures.forEach(m -> this.measures.putIfAbsent(m.name(), m));
         formatStrings.forEach(this.formatStrings::putIfAbsent);
+        measureTables.forEach(this.measureTables::putIfAbsent);
     }
 
     /** @return the cube name, as MDX writes it */
@@ -62,6 +73,11 @@ public final class TabularModel {
 
     public Optional<ModelMeasure> measure(String name) {
         return Optional.ofNullable(measures.get(name));
+    }
+
+    /** @return the name of the table that holds the measure of that name; empty where the model does not say */
+    public Optional<String> tableOf(String measure) {
+        return Optional.ofNullable(measureTables.get(measure));
     }
 
     /** @return the format the hidden measure of that name gives, if it is one */
