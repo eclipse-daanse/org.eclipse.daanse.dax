@@ -40,7 +40,9 @@ class ARefusalCarriesItsNumberTest {
     }
 
     private DaxException refused(String query) {
-        return catchThrowableOfType(DaxException.class, () -> dax.ask(MUSEUMS.connection(), query));
+        DaxException refusal = catchThrowableOfType(DaxException.class, () -> dax.ask(MUSEUMS.connection(), query));
+        assertThat(refusal).as("a refusal of %s", query).isNotNull();
+        return refusal;
     }
 
     @Test
@@ -67,6 +69,23 @@ class ARefusalCarriesItsNumberTest {
         assertThat(refused("EVALUATE 1").code()).hasValue(3241803862L);
         assertThat(refused("EVALUATE 1 + [Visitors]").code()).hasValue(3241803862L);
         assertThat(refused("EVALUATE [Visitors]").code()).hasValue(3241803862L);
+    }
+
+    @Test
+    void anUnknownTableCannotBeFound() {
+        DaxException refusal = refused("EVALUATE VALUES('Galleries'[Museum])");
+        assertThat(refusal.code()).hasValue(3241803779L);
+        assertThat(refusal.getMessage()).isEqualTo("Cannot find table 'Galleries'.");
+    }
+
+    @Test
+    void anUnknownColumnCannotBeFoundInItsTable() {
+        DaxException refusal = refused("EVALUATE VALUES('Museum'[Founded])");
+        assertThat(refusal.code()).hasValue(3241803780L);
+        assertThat(refusal.getMessage())
+                .isEqualTo("Column 'Founded' in table 'Museum' cannot be found or may not be used in this expression.");
+        assertThat(refused("EVALUATE FILTER(VALUES('Museum'[Museum]), 'Museum'[Founded] > 1900)").getMessage())
+                .isEqualTo("Column 'Founded' in table 'Museum' cannot be found or may not be used in this expression.");
     }
 
     @Test

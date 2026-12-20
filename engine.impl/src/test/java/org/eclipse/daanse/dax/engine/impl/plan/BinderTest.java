@@ -619,12 +619,12 @@ class BinderTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = { //
-            "EVALUATE 'Nope'|the table 'Nope' does not exist", //
-            "EVALUATE SUMMARIZECOLUMNS('Product'[Color])|the column 'Product'[Color] does not exist", //
+            "EVALUATE 'Nope'|Cannot find table 'Nope'.", //
+            "EVALUATE SUMMARIZECOLUMNS('Product'[Color])|Column 'Color' in table 'Product' cannot be found or may not be used in this expression.", //
             "EVALUATE ROW(\"x\", [Profit])|the measure [Profit] does not exist", //
             "EVALUATE {@missing}|the parameter @missing has no value", //
             "EVALUATE {1} ORDER BY [Other]|ORDER BY [Other]: no such column in the result", //
-            "DEFINE MEASURE 'Shop'[M] = 1 EVALUATE {1}|the table 'Shop' does not exist", //
+            "DEFINE MEASURE 'Shop'[M] = 1 EVALUATE {1}|Cannot find table 'Shop'.", //
             "EVALUATE FILTER('Product')|FILTER takes a table and a condition", //
             "EVALUATE FILTER('Product', 'Date'[Year] = \"2020\")|the column Date[Year] is not in the table the condition is computed on", //
             "EVALUATE FILTER('Product', [Other] = 1)|the column [Other] is not in the table the condition is computed on", //
@@ -636,10 +636,10 @@ class BinderTest {
             "EVALUATE FILTER({\"a\"}, [Value])|FILTER cannot convert the value 'a' of type STRING to TRUE/FALSE", //
             "EVALUATE {'Product'[Category]}|an expression of kind Identifier where a constant is expected is not supported yet", //
             "EVALUATE DISTINCT('Product', 'Date')|DISTINCT takes one column or table", //
-            "EVALUATE DISTINCT('Product'[Color])|the column 'Product'[Color] does not exist", //
+            "EVALUATE DISTINCT('Product'[Color])|Column 'Color' in table 'Product' cannot be found or may not be used in this expression.", //
             "EVALUATE VALUES()|VALUES takes one column or table name", //
-            "EVALUATE VALUES('Product'[Color])|the column 'Product'[Color] does not exist", //
-            "EVALUATE VALUES('Nope')|the table 'Nope' does not exist", //
+            "EVALUATE VALUES('Product'[Color])|Column 'Color' in table 'Product' cannot be found or may not be used in this expression.", //
+            "EVALUATE VALUES('Nope')|Cannot find table 'Nope'.", //
             "EVALUATE VALUES({1, 2})|VALUES takes a column or table name, not an expression of kind TableConstructor", //
             "EVALUATE TOPN(1, 'Product')|TOPN takes a number of rows, a table and expressions to order by", //
             "EVALUATE TOPN(\"x\", 'Product', 'Product'[Category])|TOPN takes a number of rows", //

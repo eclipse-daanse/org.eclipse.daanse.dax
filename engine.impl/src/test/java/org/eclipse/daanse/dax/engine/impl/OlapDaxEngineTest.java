@@ -443,7 +443,7 @@ class OlapDaxEngineTest {
     void errorInAnyEvaluateFailsBeforeAnythingRuns() {
         DaxQueryStatement statement = engine.createStatement(connection, Map.of());
         assertThatThrownBy(() -> statement.execute("EVALUATE 'Product' EVALUATE 'Nope'"))
-                .isInstanceOf(DaxSemanticException.class).hasMessage("the table 'Nope' does not exist");
+                .isInstanceOf(DaxSemanticException.class).hasMessage("Cannot find table 'Nope'.");
         verify(connection, never()).createStatement();
     }
 

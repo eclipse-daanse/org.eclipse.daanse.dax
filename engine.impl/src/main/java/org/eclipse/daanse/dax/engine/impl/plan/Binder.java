@@ -122,6 +122,17 @@ public final class Binder {
     /** Analysis Services' numbers of the refusals it shares: Cannot find table, a column cannot be found. */
     static final long NO_SUCH_TABLE = 0xC13A0003L;
     static final long NO_SUCH_COLUMN = 0xC13A0004L;
+
+    /** @return the refusal of a table the model has not, as Analysis Services words it */
+    static DaxSemanticException noSuchTable(String table) {
+        return new DaxSemanticException("Cannot find table '" + table + "'.", NO_SUCH_TABLE);
+    }
+
+    /** @return the refusal of a column a table has not, as Analysis Services words it */
+    static DaxSemanticException noSuchColumn(String table, String column) {
+        return new DaxSemanticException("Column '" + column + "' in table '" + table
+                + "' cannot be found or may not be used in this expression.", NO_SUCH_COLUMN);
+    }
     /** Analysis Services: An Evaluate statement cannot return a table without columns. */
     static final long TABLE_WITHOUT_COLUMNS = 0xC13A009FL;
 
@@ -238,7 +249,7 @@ public final class Binder {
 
     private TablePlan tableReference(String name) throws DaxSemanticException {
         ModelTable table = model.table(name)
-                .orElseThrow(() -> new DaxSemanticException("the table '" + name + "' does not exist", NO_SUCH_TABLE));
+                .orElseThrow(() -> noSuchTable(name));
         if (table.columns().isEmpty()) {
             // a measure group's table holds measures, which are no columns
             throw new DaxSemanticException("An Evaluate statement cannot return a table without columns.",
@@ -611,7 +622,7 @@ public final class Binder {
         if (name != null) {
             // its columns only: the table of several hierarchies is not computed
             return new Summarized(model.table(name)
-                    .orElseThrow(() -> new DaxSemanticException("the table '" + name + "' does not exist", NO_SUCH_TABLE)).columns(),
+                    .orElseThrow(() -> noSuchTable(name)).columns(),
                     Optional.empty());
         }
         TablePlan plan = table(table);
@@ -2280,10 +2291,9 @@ public final class Binder {
     private ModelColumn column(Identifier identifier) throws DaxSemanticException {
         String[] name = tableAndName(identifier);
         ModelTable table = model.table(name[0])
-                .orElseThrow(() -> new DaxSemanticException("the table '" + name[0] + "' does not exist", NO_SUCH_TABLE));
+                .orElseThrow(() -> noSuchTable(name[0]));
         return table.column(name[1]).orElseThrow(
-                () -> new DaxSemanticException("the column '" + name[0] + "'[" + name[1] + "] does not exist",
-                        NO_SUCH_COLUMN));
+                () -> noSuchColumn(name[0], name[1]));
     }
 
     /** A measure the query defines, of a table of the model. */
@@ -2298,7 +2308,7 @@ public final class Binder {
     /** @throws DaxSemanticException if a measure is qualified by a table the model has not */
     private void measureTable(String table) throws DaxSemanticException {
         if (model.table(table).isEmpty()) {
-            throw new DaxSemanticException("the table '" + table + "' does not exist", NO_SUCH_TABLE);
+            throw noSuchTable(table);
         }
     }
 
@@ -2311,7 +2321,7 @@ public final class Binder {
         measureTable(table);
         Optional<String> holder = model.tableOf(name);
         if (holder.isPresent() && !holder.get().equalsIgnoreCase(table)) {
-            throw new DaxSemanticException("the column '" + table + "'[" + name + "] does not exist", NO_SUCH_COLUMN);
+            throw noSuchColumn(table, name);
         }
     }
 
@@ -2368,6 +2378,8 @@ public final class Binder {
                 measureTable(name[0], name[1]);
             }
             if (measure.isEmpty()) {
+                // refused where the model has no such table or column
+                column(identifier);
                 throw new DaxSemanticException(
                         "'" + name[0] + "'[" + name[1] + "] is no measure; only measures are supported here yet");
             }
@@ -2502,6 +2514,9 @@ public final class Binder {
                 measureTable(parts[0]);
             } else if (measure.isPresent()) {
                 measureTable(parts[0], parts[1]);
+            } else {
+                // refused where the model has no such table or column
+                column(identifier);
             }
             yield defined.isPresent() ? defined.get()
                     : measure.isPresent() ? new MeasureValue(measure.get()) : columnValue(name, row);
@@ -2601,7 +2616,7 @@ public final class Binder {
                     + " of an expression of kind " + kind(argument));
             };
             ModelTable table = model.table(name).orElseThrow(
-                    () -> new DaxSemanticException("the table '" + name + "' does not exist", NO_SUCH_TABLE));
+                    () -> noSuchTable(name));
             columns.addAll(table.columns());
         }
         if (columns.isEmpty()) {
@@ -2688,7 +2703,7 @@ public final class Binder {
     /** @return the column whose members are the rows of the table */
     private ModelColumn rowsOf(String name) throws DaxSemanticException {
         ModelTable table = model.table(name)
-                .orElseThrow(() -> new DaxSemanticException("the table '" + name + "' does not exist", NO_SUCH_TABLE));
+                .orElseThrow(() -> noSuchTable(name));
         return table.rows().orElseThrow(() -> new DaxSemanticException("the table '" + name + "' has no rows"));
     }
 
