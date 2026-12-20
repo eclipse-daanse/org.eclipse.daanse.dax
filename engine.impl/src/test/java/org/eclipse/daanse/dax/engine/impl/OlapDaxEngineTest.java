@@ -40,6 +40,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.eclipse.daanse.dax.engine.api.DaxCancelledException;
 import org.eclipse.daanse.dax.engine.api.DaxColumn;
+import org.eclipse.daanse.dax.engine.api.DaxException;
 import org.eclipse.daanse.dax.engine.api.DaxExecutionException;
 import org.eclipse.daanse.dax.engine.api.DaxQueryStatement;
 import org.eclipse.daanse.dax.engine.api.DaxResult;
@@ -435,8 +436,16 @@ class OlapDaxEngineTest {
     @Test
     void syntaxErrorHasItsPosition() {
         DaxQueryStatement statement = engine.createStatement(connection, Map.of());
+        assertThatThrownBy(() -> statement.execute("EVALUATE ROW(\"x\" 1)")).isInstanceOfSatisfying(
+                DaxSyntaxException.class, e -> {
+                    assertThat(e.getMessage()).isEqualTo("Parser: The syntax for '1' is incorrect.");
+                    assertThat(e.location()).contains(new DaxException.Location(1, 18));
+                });
         assertThatThrownBy(() -> statement.execute("EVALUATE SUMMARIZECOLUMNS(")).isInstanceOfSatisfying(
-                DaxSyntaxException.class, e -> assertThat(e.getMessage()).contains("1:"));
+                DaxSyntaxException.class, e -> {
+                    assertThat(e.getMessage()).isEqualTo("Parser: The end of the input was reached.");
+                    assertThat(e.location()).isEmpty();
+                });
     }
 
     @Test

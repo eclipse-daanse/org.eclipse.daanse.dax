@@ -123,17 +123,16 @@ final class DaxQueryStatementImpl implements DaxQueryStatement {
         try {
             return parsers.newParser(daxText).parseDaxStatement();
         } catch (DaxParserException e) {
-            String message = e.getMessage() == null ? "invalid DAX" : e.getMessage().strip();
             boolean placed = e.line() != DaxParserException.UNKNOWN_POSITION;
-            // the position goes into the message too, for a caller that passes the message on alone
-            String position = e.line() + ":" + e.column();
-            if (placed && !message.contains(position)) {
-                message = message + " (line " + e.line() + ", column " + e.column() + ")";
+            if (e.token().filter(String::isEmpty).isPresent() || placed && pastTheEnd(daxText, e.line(), e.column())) {
+                // Analysis Services names no place where the input ended
+                throw new DaxSyntaxException("Parser: The end of the input was reached.", END_OF_INPUT, null, e);
             }
-            // Analysis Services: 0xC10E0002 "Parser: The syntax for '...' is incorrect.", 0xC10E0001 "Parser: The
-            // end of the input was reached."
-            throw new DaxSyntaxException(message, placed && pastTheEnd(daxText, e.line(), e.column()) ? END_OF_INPUT
-                    : SYNTAX_INCORRECT, placed ? new DaxException.Location(e.line(), e.column()) : null, e);
+            Optional<String> token = e.token();
+            String message = token.map(text -> "Parser: The syntax for '" + text + "' is incorrect.")
+                    .orElseGet(() -> e.getMessage() == null ? "invalid DAX" : e.getMessage().strip());
+            throw new DaxSyntaxException(message, SYNTAX_INCORRECT,
+                    placed ? new DaxException.Location(e.line(), e.column()) : null, e);
         }
     }
 

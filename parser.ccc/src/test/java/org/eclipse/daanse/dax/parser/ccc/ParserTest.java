@@ -190,6 +190,16 @@ class ParserTest {
         assertThat(exception).isNotNull();
         assertThat(exception.line()).isEqualTo(2);
         assertThat(exception.column()).isNotEqualTo(DaxParserException.UNKNOWN_POSITION);
+        assertThat(exception.token()).contains("}");
+    }
+
+    @Test
+    void testAQueryEndingEarlyFailsAtATokenWithoutText() {
+        DaxParserException exception = catchThrowableOfType(DaxParserException.class,
+                () -> new DaxParserWrapper("EVALUATE SUMMARIZECOLUMNS(").parseDaxStatement());
+
+        assertThat(exception).as("the input ends inside the call").isNotNull();
+        assertThat(exception.token()).as("the end of the input").contains("");
     }
 
     @Test

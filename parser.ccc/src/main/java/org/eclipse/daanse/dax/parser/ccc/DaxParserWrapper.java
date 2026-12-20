@@ -105,8 +105,8 @@ public class DaxParserWrapper implements org.eclipse.daanse.dax.parser.api.DaxPa
     }
 
     /**
-     * Wraps a parse failure, carrying over the position of the offending token
-     * when the underlying exception provides one.
+     * Wraps a parse failure, carrying over the position and the text of the
+     * offending token when the underlying exception provides one.
      */
     private static DaxParserException toDaxParserException(Exception e) {
         if (e instanceof DaxParserException daxParserException) {
@@ -119,7 +119,9 @@ public class DaxParserWrapper implements org.eclipse.daanse.dax.parser.api.DaxPa
         if (cause instanceof ParseException parseException) {
             Node.TerminalNode token = parseException.getToken();
             if (token != null) {
-                return new DaxParserException(e.getMessage(), e, token.getBeginLine(), token.getBeginColumn());
+                // the end of the input is a token without text
+                String image = !(token instanceof Token t) ? null : t.getType() == Token.TokenType.EOF ? "" : t.getImage();
+                return new DaxParserException(e.getMessage(), e, token.getBeginLine(), token.getBeginColumn(), image);
             }
         }
         return new DaxParserException(e);

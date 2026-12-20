@@ -110,7 +110,17 @@ class ARefusalCarriesItsNumberTest {
 
     @Test
     void aQueryEndingTooEarlyReachesTheEndOfTheInput() {
-        assertThat(refused("EVALUATE ROW(\"x\", 1\n").code()).hasValue(3238920193L);
-        assertThat(refused("EVALUATE ROW(\"x\", 1)) x").code()).hasValue(3238920194L);
+        DaxException ended = refused("EVALUATE ROW(\"x\", 1\n");
+        assertThat(ended.code()).hasValue(3238920193L);
+        assertThat(ended.getMessage()).isEqualTo("Parser: The end of the input was reached.");
+        assertThat(ended.location()).as("no place where the input ended").isEmpty();
+    }
+
+    @Test
+    void aSyntaxErrorNamesItsToken() {
+        DaxException wrong = refused("EVALUATE ROW(\"x\", 1)) x");
+        assertThat(wrong.code()).hasValue(3238920194L);
+        assertThat(wrong.getMessage()).isEqualTo("Parser: The syntax for ')' is incorrect.");
+        assertThat(wrong.location()).contains(new DaxException.Location(1, 21));
     }
 }

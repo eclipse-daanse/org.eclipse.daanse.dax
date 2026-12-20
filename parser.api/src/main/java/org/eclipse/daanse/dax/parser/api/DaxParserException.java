@@ -12,6 +12,8 @@
  */
 package org.eclipse.daanse.dax.parser.api;
 
+import java.util.Optional;
+
 public class DaxParserException extends Exception {
 
     private static final long serialVersionUID = 1L;
@@ -24,42 +26,60 @@ public class DaxParserException extends Exception {
 
     private final int line;
     private final int column;
+    private final String token;
 
     @SuppressWarnings("unused")
     private DaxParserException() {
         super("");
         this.line = UNKNOWN_POSITION;
         this.column = UNKNOWN_POSITION;
+        this.token = null;
     }
 
     public DaxParserException(String message) {
         super(message);
         this.line = UNKNOWN_POSITION;
         this.column = UNKNOWN_POSITION;
+        this.token = null;
     }
 
     public DaxParserException(String message, Throwable throwable) {
         super(message, throwable);
         this.line = UNKNOWN_POSITION;
         this.column = UNKNOWN_POSITION;
+        this.token = null;
     }
 
     public DaxParserException(Throwable throwable) {
         super(throwable);
         this.line = UNKNOWN_POSITION;
         this.column = UNKNOWN_POSITION;
+        this.token = null;
     }
 
     public DaxParserException(String message, int line, int column) {
         super(message);
         this.line = line;
         this.column = column;
+        this.token = null;
     }
 
     public DaxParserException(String message, Throwable throwable, int line, int column) {
         super(message, throwable);
         this.line = line;
         this.column = column;
+        this.token = null;
+    }
+
+    /**
+     * @param token the text of the token the parser could not accept, as the input writes it; {@code null} where not
+     *              known
+     */
+    public DaxParserException(String message, Throwable throwable, int line, int column, String token) {
+        super(message, throwable);
+        this.line = line;
+        this.column = column;
+        this.token = token;
     }
 
     /**
@@ -76,6 +96,14 @@ public class DaxParserException extends Exception {
      */
     public int column() {
         return column;
+    }
+
+    /**
+     * The text of the token the parser could not accept, as the input writes it, the empty text at the end of the
+     * input; empty where not known.
+     */
+    public Optional<String> token() {
+        return Optional.ofNullable(token);
     }
 
 }
