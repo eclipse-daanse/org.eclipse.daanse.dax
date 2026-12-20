@@ -13,6 +13,7 @@
 package org.eclipse.daanse.dax.model.api;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.eclipse.daanse.dax.model.api.expression.DaxExpression;
 
@@ -34,4 +35,8 @@ public interface EvaluateStatement {
      */
     List<OrderByItem> orderBy();
 
+    /** @return where the statement starts in the query text; empty where it was not read from one */
+    default Optional<Position> position() {
+        return Optional.empty();
+    }
 }

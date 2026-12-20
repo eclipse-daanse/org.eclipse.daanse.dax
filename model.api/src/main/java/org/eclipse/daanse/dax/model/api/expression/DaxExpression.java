@@ -12,6 +12,10 @@
  */
 package org.eclipse.daanse.dax.model.api.expression;
 
+import java.util.Optional;
+
+import org.eclipse.daanse.dax.model.api.Position;
+
 /**
  * Root interface of all DAX expressions.
  * <p>
@@ -22,4 +26,8 @@ public sealed interface DaxExpression permits Literal, TableConstructor, Boolean
         LogicalExpression, StringExpression, Entity, FunctionCall, Identifier, Scalar, Keyword, Parameter,
         VarExpression, VariableReference, TableReference {
 
+    /** @return where the expression starts in the query text; empty where it was not read from one */
+    default Optional<Position> position() {
+        return Optional.empty();
+    }
 }

@@ -25,6 +25,25 @@ TAB_SIZE=4;
 // DAX reads its keywords in any case: evaluate, Evaluate and EVALUATE are one keyword.
 IGNORE_CASE=true;
 
+// Every node of the tree, a token too, tells where it starts in the query text, so that a refusal names the place.
+INJECT BaseNode :
+   import java.util.Optional;
+   import org.eclipse.daanse.dax.model.api.Position;
+{
+   public Optional<Position> position() {
+      return Optional.of(new Position(getBeginLine(), getBeginColumn()));
+   }
+}
+
+INJECT Token :
+   import java.util.Optional;
+   import org.eclipse.daanse.dax.model.api.Position;
+{
+   public Optional<Position> position() {
+      return Optional.of(new Position(getBeginLine(), getBeginColumn()));
+   }
+}
+
 INCLUDE "Lexer.inc.ccc"
 INCLUDE "Expressions.inc.ccc"
 INCLUDE "Statements.inc.ccc"
